@@ -14,6 +14,7 @@ test('build a single internal connector independently from the registry publishe
     { cwd: dir, stdio: 'pipe' });
   const read = name => readFileSync(join(dir, 'out', name));
   const metadata = { id: 'example', name: 'Example', description: 'Alerts', version: '1.2.3',
+    permissions: [{ kind: 'process:exec', command: 'tool', args: [['send', '*']] }],
     origin: 'https://chat.example.org', capabilities: ['message.send'], frontend: { settings: 'form.html' } };
   writeFileSync(join(dir, 'plugin.json'), JSON.stringify(metadata));
   writeFileSync(join(dir, 'backend.js'), '({send(){return true;}})');
@@ -22,6 +23,7 @@ test('build a single internal connector independently from the registry publishe
   assert.equal(existsSync(join(dir, 'dist')), false);
   cli('build', '.', '--out', 'out');
   const bytes = read('example-1.2.3.orbit');
+  assert.deepEqual(decodeBundle(bytes).permissions, metadata.permissions);
   assert.match(decodeBundle(bytes).frontend.html, /window.orbit=/);
   assert.equal(existsSync(join(dir, 'out', 'registry.json')), false);
   cli('registry', 'out', '--version', '42', '--name', 'Internal');

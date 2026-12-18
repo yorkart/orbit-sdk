@@ -43,3 +43,19 @@ test('Git handlers receive the selected platform ID and web origin without impor
   assert.equal(runInNewContext(plugin.handlers + '.link()', {}, { timeout: 1000 }), 'test https://review.example.org');
   assert.throws(() => defineGitConnector({ ...options, permissionsHeader: 'authorization' }), /Invalid/);
 });
+
+test('process permissions survive packaging but stay out of the metadata-only registry', () => {
+  const permissions = [{ kind: 'process:exec', command: 'tool', args: [['user', 'view'], ['mr', 'list', '*']] }];
+  const plugin = defineGitConnector({ ...options, authentication: 'plugin', permissions });
+  const bytes = encodeBundle(plugin);
+  assert.deepEqual(decodeBundle(bytes).permissions, permissions);
+  assert.equal(decodeBundle(bytes).git.authentication, 'plugin');
+  assert.equal('permissions' in registry([bytes], { name: 'Test', version: '1' }).plugins[0], false);
+  assert.throws(() => defineGitConnector({ ...options, authentication: 'unknown' }), /authentication/);
+  for (const extra of [{ command: '/bin/tool' }, { command: 'sh' }, { kind: 'other' }, { access: 'read' }, { args: ['a'] },
+    { args: [['*', 'command']] }, { args: [['a'], ['a']] }, { args: [['bad\0']] }, { args: [[1]] }]) {
+    const invalid = [{ ...permissions[0], ...extra }];
+    assert.throws(() => defineGitConnector({ ...options, permissions: invalid }), /process/);
+    assert.throws(() => encodeBundle({ ...plugin, permissions: invalid }), /process/);
+  }
+});

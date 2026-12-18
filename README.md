@@ -61,6 +61,52 @@ Create a folder under plugins/ for each connector. Supply plugin.json with a uni
 
 backend.js contains a single JavaScript object expression without imports or a trailing semicolon. Each invocation runs in a fresh QuickJS context with JSON input. Generator methods yield requests such as `{path: '/user', headers: {authorization: 'Bearer ' + token}}` and receive parsed JSON responses. Requests must stay on the declared HTTPS origin. Redirects are disabled. An invocation allows 32 operations or 512 for polling, up to 30 seconds and 2 MiB per response. Throw on incomplete data to preserve the polling cursor. Never return credentials in errors, results or UI actions.
 
+## Local programs
+
+Declare optional `permissions` at the top level of plugin.json or pass them to
+`defineConnector` or `defineGitConnector`. The verified manifest carries the rules.
+The registry index stays unchanged.
+
+```json
+{
+  "permissions": [
+    {
+      "kind": "process:exec",
+      "command": "codebase",
+      "args": [["user", "view"], ["mr", "list", "*"]]
+    }
+  ]
+}
+```
+
+Each array is an independently approved argv rule. Matching is case-sensitive, one
+string per argument. Only a standalone final `"*"` matches zero or more trailing
+arguments. The example permits `["user", "view"]` exactly. The second rule permits
+`["mr", "list", "--page", "2"]` and any other suffix after those two arguments.
+There is no shell parsing or runtime substitution. Avoid variable suffixes when a
+different option would change the intended operation.
+
+```js
+const rows = yield {
+  kind: "process:exec",
+  command: "codebase",
+  args: ["mr", "list", "--page", String(page)]
+}
+```
+
+Use only in Git handlers with I/O or in message delivery. The executable runs as
+the Orbit Server user with limited environment variables, closed stdin and a
+10-second timeout. Return one JSON value on stdout (up to 2 MiB). Never pass or
+print credentials. Commands must be simple program names. Paths, shell interpreters,
+extra request fields and unapproved argument arrays are rejected.
+
+For Git identity supplied by the plugin, use `"authentication": "plugin"` inside
+`git` in plugin.json, or the `authentication` option of `defineGitConnector`. Use
+`GitHandlers<'plugin'>` for the token-free handler signatures. Return
+`{id: String(user.id), login: user.login}` from `identity`. The default remains
+`"token"`. Server rechecks the account before sending queued replies. Tools using
+mutable global logins should bind the command to a stable account when possible.
+
 ## Default Git connector
 
 The CLI calls `defineGitConnector` for a manifest like this one.
