@@ -6,7 +6,31 @@ export const filename = ({ id, version }) => id + '-' + version + '.orbit';
 const allowed = new Set(['manifest.json', 'backend.js', 'frontend/index.html', 'skills/SKILL.md']);
 const limit = 2 * 1024 * 1024;
 
+const interpreter = /^(?:(?:ba|da|k|z|tc|c|a)?sh|fish|busybox|env|xargs|sudo|su|doas|osascript|cmd|powershell|pwsh|node(?:js)?|deno|bun|python[\d.]*|perl|ruby|php|lua|tclsh|npx|npm|yarn|pnpm|awk|gawk|make|exec)(?:\.exe)?$/iu;
+
+export function validateExecution(permissions, authentication) {
+  if (authentication !== undefined && !['plugin', 'token'].includes(authentication)) throw Error('Invalid Git authentication');
+  if (permissions === undefined) return;
+  if (!Array.isArray(permissions) || permissions.length > 32) throw Error('Invalid permissions');
+  const seen = new Set();
+  for (const item of permissions) {
+    if (item?.kind !== 'process:exec' || Object.keys(item).some(k => !['kind', 'command', 'args', 'description'].includes(k))
+      || item.description !== undefined && (typeof item.description !== 'string' || !item.description.trim() || [...item.description].length > 512)
+      || typeof item.command !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$/.test(item.command)
+      || interpreter.test(item.command) || !Array.isArray(item.args) || !item.args.length || item.args.length > 64) throw Error('Invalid process permission');
+    for (const rule of item.args) {
+      if (!Array.isArray(rule) || rule.length > 128 || rule.some((v, i) => typeof v !== 'string'
+        || !v.isWellFormed() || v.includes('\0') || v.length > 8192 || v === '*' && i !== rule.length - 1))
+        throw Error('Invalid process arguments');
+      const key = JSON.stringify([item.command, rule]);
+      if (seen.has(key)) throw Error('Duplicate process rule');
+      seen.add(key);
+    }
+  }
+}
+
 export function encodeBundle({ handlers, frontend, git, ...metadata }) {
+  validateExecution(metadata.permissions, git?.authentication);
   // Compile the expression for diagnostics without evaluating plugin code.
   new Script('(\n' + handlers + '\n)', { filename: 'backend.js' });
   const manifest = { ...metadata, ...(frontend && { frontend: { size: frontend.size } }),
@@ -36,6 +60,7 @@ export function decodeBundle(bytes) {
     return new TextDecoder('utf-8', { fatal: true }).decode(file);
   };
   const { frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
+  validateExecution(metadata.permissions, git?.authentication);
   if (metadata.api !== 1 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
     || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(metadata.version) || 'handlers' in metadata
     || sizes.size !== 2 + Number(!!git) + Number(!!frontend) || frontend && 'html' in frontend || git && 'skill' in git) throw Error('Invalid manifest');
