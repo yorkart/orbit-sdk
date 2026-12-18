@@ -27,7 +27,7 @@ jobs:
           npm pack --ignore-scripts --pack-destination dist
       - name: Verify the installed package
         run: |
-          npm install --prefix "$RUNNER_TEMP/consumer" --ignore-scripts --no-audit --no-fund dist/*.tgz
+          npm install --prefix "$RUNNER_TEMP/consumer" --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE"/dist/*.tgz
           cd "$RUNNER_TEMP/consumer"
           test -x node_modules/.bin/orbit-plugin
           node --input-type=module -e "import { defineGitConnector, encodeBundle, registry } from '@yorkart/orbit-sdk'"
