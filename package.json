@@ -1,0 +1,31 @@
+{
+  "name": "@yorkart/orbit-sdk",
+  "version": "0.2.0",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "orbit-plugin": "build.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./bridge": "./bridge.js",
+    "./registry.schema.json": "./registry.schema.json"
+  },
+  "files": [
+    "index.js",
+    "bridge.js",
+    "build.js",
+    "index.d.ts",
+    "bundle.js",
+    "registry.schema.json"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "fflate": "0.8.4"
+  }
+}

@@ -1,0 +1,64 @@
+import { createHash } from 'node:crypto';
+import { Script } from 'node:vm';
+import { unzipSync, zipSync } from 'fflate';
+
+export const filename = ({ id, version }) => id + '-' + version + '.orbit';
+const allowed = new Set(['manifest.json', 'backend.js', 'frontend/index.html', 'skills/SKILL.md']);
+const limit = 2 * 1024 * 1024;
+
+export function encodeBundle({ handlers, frontend, git, ...metadata }) {
+  // Compile the expression for diagnostics without evaluating plugin code.
+  new Script('(\n' + handlers + '\n)', { filename: 'backend.js' });
+  const manifest = { ...metadata, ...(frontend && { frontend: { size: frontend.size } }),
+    ...(git && { git: { ...git, skill: undefined } }) };
+  const files = {
+    'manifest.json': Buffer.from(JSON.stringify(manifest)),
+    'backend.js': Buffer.from(handlers),
+    ...(frontend && { 'frontend/index.html': Buffer.from(frontend.html) }),
+    ...(git && { 'skills/SKILL.md': Buffer.from(git.skill) }),
+  };
+  if (Object.values(files).reduce((total, file) => total + file.length, 0) > limit) throw Error('Plugin too large');
+  return zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) });
+}
+
+export function decodeBundle(bytes) {
+  if (bytes.length > limit) throw Error('Plugin too large');
+  const sizes = new Map();
+  let total = 0;
+  const files = unzipSync(bytes, { filter({ name, originalSize }) {
+    if (!allowed.has(name) || sizes.has(name) || (total += originalSize) > limit) throw Error('Unexpected archive entry');
+    sizes.set(name, originalSize);
+    return true;
+  } });
+  const read = name => {
+    const file = files[name];
+    if (!file?.length || sizes.get(name) !== file.length) throw Error('Missing or invalid ' + name);
+    return new TextDecoder('utf-8', { fatal: true }).decode(file);
+  };
+  const { frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
+  if (metadata.api !== 1 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
+    || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(metadata.version) || 'handlers' in metadata
+    || sizes.size !== 2 + Number(!!git) + Number(!!frontend) || frontend && 'html' in frontend || git && 'skill' in git) throw Error('Invalid manifest');
+  return { ...metadata, handlers: read('backend.js'),
+    ...(frontend && { frontend: { html: read('frontend/index.html'), size: frontend.size } }),
+    ...(git && { git: { noun: git.noun, reviewPath: git.reviewPath, skill: read('skills/SKILL.md'), ...git } }) };
+}
+
+export function registry(bundles, { name, version, baseUrl }) {
+  if (typeof name !== 'string' || !name || name.length > 128 || typeof version !== 'string' || !version || version.length > 128 || bundles.length > 100) throw Error('Invalid registry metadata');
+  const base = baseUrl && new URL(baseUrl.replace(/\/?$/, '/'));
+  if (base && (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash))
+    throw Error('Use an HTTPS base URL without credentials, query or fragment');
+  const ids = new Set();
+  const plugins = bundles.map(bytes => {
+    const plugin = decodeBundle(bytes);
+    const { api, type, id, name, description, version, origin, capabilities, git } = plugin;
+    if (ids.has(id)) throw Error('Duplicate plugin ' + id);
+    ids.add(id);
+    const url = base ? new URL(filename(plugin), base).href : filename(plugin);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    return { api, type, id, name, version, ...(description && { description }), origin,
+      ...(git?.webOrigin && { webOrigin: git.webOrigin }), capabilities, distribution: { url, size: bytes.length, sha256 } };
+  });
+  return { schemaVersion: 1, name, version, plugins };
+}

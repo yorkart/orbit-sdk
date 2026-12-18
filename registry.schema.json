@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Orbit plugin registry v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "name", "version", "plugins"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "version": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "plugins": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["api", "type", "id", "name", "version", "origin", "capabilities", "distribution"],
+        "properties": {
+          "api": { "const": 1 },
+          "type": { "const": "connector" },
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "description": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "version": { "type": "string", "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$" },
+          "origin": { "$ref": "#/$defs/origin" },
+          "webOrigin": { "$ref": "#/$defs/origin" },
+          "capabilities": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "enum": ["message.send", "git.listen", "git.reply"] }
+          },
+          "distribution": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "size", "sha256"],
+            "properties": {
+              "url": { "type": "string", "minLength": 1, "maxLength": 2048, "format": "uri-reference" },
+              "size": { "type": "integer", "minimum": 1, "maximum": 2097152 },
+              "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "origin": { "type": "string", "maxLength": 256, "pattern": "^https://[^/@?#]+$" }
+  }
+}
