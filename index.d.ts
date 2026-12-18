@@ -1,7 +1,7 @@
 export type Capability = 'message.send' | 'git.listen' | 'git.reply'
 export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
 /** One argv pattern per grant. Only a final '*' matches a variable suffix. */
-export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][] }
+export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][]; description?: string }
 export interface ConnectorOptions {
   permissions?: ProcessPermission[]
   id: string

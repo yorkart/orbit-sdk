@@ -65,15 +65,25 @@ backend.js contains a single JavaScript object expression without imports or a t
 
 Declare optional `permissions` at the top level of plugin.json or pass them to
 `defineConnector` or `defineGitConnector`. The verified manifest carries the rules.
-The registry index stays unchanged.
+The registry index stays unchanged. Each permission can include a nonblank
+`description` of up to 512 characters. Orbit displays it alongside each argument
+rule in that permission. Use separate entries for different purposes, as in this
+example with the fictional `forge-cli` program.
 
 ```json
 {
   "permissions": [
     {
       "kind": "process:exec",
-      "command": "codebase",
-      "args": [["user", "view"], ["mr", "list", "*"]]
+      "command": "forge-cli",
+      "description": "Identify the signed-in account.",
+      "args": [["user", "view"]]
+    },
+    {
+      "kind": "process:exec",
+      "command": "forge-cli",
+      "description": "List merge requests for the selected repository.",
+      "args": [["mr", "list", "*"]]
     }
   ]
 }
@@ -89,7 +99,7 @@ different option would change the intended operation.
 ```js
 const rows = yield {
   kind: "process:exec",
-  command: "codebase",
+  command: "forge-cli",
   args: ["mr", "list", "--page", String(page)]
 }
 ```
@@ -104,7 +114,8 @@ For Git identity supplied by the plugin, use `"authentication": "plugin"` inside
 `git` in plugin.json, or the `authentication` option of `defineGitConnector`. Use
 `GitHandlers<'plugin'>` for the token-free handler signatures. Return
 `{id: String(user.id), login: user.login}` from `identity`. The default remains
-`"token"`. Server rechecks the account before sending queued replies. Tools using
+`"token"`. Server rechecks the account before sending queued replies and discards
+unsent replies from a previous account revision, even after switching back. Tools using
 mutable global logins should bind the command to a stable account when possible.
 
 ## Default Git connector

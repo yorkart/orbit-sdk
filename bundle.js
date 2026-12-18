@@ -14,7 +14,8 @@ export function validateExecution(permissions, authentication) {
   if (!Array.isArray(permissions) || permissions.length > 32) throw Error('Invalid permissions');
   const seen = new Set();
   for (const item of permissions) {
-    if (item?.kind !== 'process:exec' || Object.keys(item).some(k => !['kind', 'command', 'args'].includes(k))
+    if (item?.kind !== 'process:exec' || Object.keys(item).some(k => !['kind', 'command', 'args', 'description'].includes(k))
+      || item.description !== undefined && (typeof item.description !== 'string' || !item.description.trim() || [...item.description].length > 512)
       || typeof item.command !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$/.test(item.command)
       || interpreter.test(item.command) || !Array.isArray(item.args) || !item.args.length || item.args.length > 64) throw Error('Invalid process permission');
     for (const rule of item.args) {
