@@ -86,6 +86,9 @@ export type OutputFrame = { id: number } & (
       {kind:'write'} | {kind:'checks'; value:'verified'|'unavailable'} }
   | { type: 'result'; result: unknown }
   | { type: 'error'; error: {kind:string} })
+/** Opaque IDs. A message, topic or attachment is only unique within its chat. */
+export type ImTarget = { chat: string; target: string; uuid: string }
+export declare const imReadyTimeoutMs: number
 export interface ImMessage {
   id: string; chat: string; sender: string; direct: boolean; mentioned: boolean
   thread: string; parent: string; time: number; text: string; root: string; human: boolean; images?:string[]
@@ -108,21 +111,23 @@ export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: str
   identity?: Handler<Auth, ImChoice>
   listen?: Handler<Auth & {account:{id:string}}, void>
   history?: Handler<Auth & {account:{id:string}; chat:string; direct:boolean; start:number; end:number; cursor?:string; thread?:string},
-    {items: ({event:ImMessage}|{deleted:string}|{error:string})[]; more:boolean; cursor?:string}>
-  reply?: Handler<Auth & {target:string; text:string; uuid:string}, ImReceipt>
-  react?: Handler<Auth & {target:string; uuid:string}, ImReceipt>
+    {items: ({event:ImMessage}|{deleted:string}|{error:string; resource:string})[]; more:boolean; cursor?:string}>
+  reply?: Handler<Auth & ImTarget & {text:string}, ImReceipt>
+  react?: Handler<Auth & ImTarget, ImReceipt>
   chats?: Handler<Auth & {continuation?:unknown}, ImPage<ImChoice>>
   members?: Handler<Auth & {chat:string; continuation?:unknown}, ImPage<ImChoice>>
   context?: Handler<Auth & {meta:Record<string,unknown>; at:string; part:string; cursor?:string; continuation?:unknown}, ImContext | {continuation:unknown}>
-  attachment?: Handler<Auth & {messageId:string; key:string}, {bytes:string}>
+  attachment?: Handler<Auth & {chat:string; messageId:string; key:string}, {bytes:string}>
 }
 export interface ManagedImHandlers {
+  authenticate?: Handler<{appId:string; secret:string}, ImChoice>
+  setup?: Handler<{app:string; secret:string}, void>
   start?: Handler<{previous?:string|null}, {qrcode:string; qrcode_img_content:string}>
-  poll?: Handler<{qrcode:string; code?:string}, {status:string; message:string; redirect?:string; restored?:boolean; account?:string; user?:string; credentials?:Record<string,string>}>
+  poll?: Handler<{qrcode:string; code?:string; previous?:{account:string; user:string}}, {status:string; message:string; redirect?:string; restored?:boolean; credentials?:Record<string,string>}>
   receive?: Handler<{cursor:string; user:string; token:string}, {cursor?:string; context?:string}>
 }
 export declare const imHandlers: Readonly<Record<ImCapability | ManagedImCapability, readonly string[]>>
-export declare function validateImProvider(capabilities: readonly string[], handlers: object): void
+export declare function validateImProvider(capabilities: readonly string[], handlers: object, authentication?: 'qr' | 'app_secret'): void
 export declare function defineImConnector(options: Omit<ConnectorOptions, 'capabilities'> & {
   capabilities: ImCapability[]
   html:string

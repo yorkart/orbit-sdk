@@ -81,3 +81,16 @@ test('an earlier bundle without a worker contract is rejected before invocation'
   files['manifest.json'] = Buffer.from(JSON.stringify(manifest));
   assert.throws(() => decodeBundle(zipSync(files)), /runtime/);
 });
+
+test('IM listeners have a finite ready deadline independent of stream lifetime', async () => {
+  const { imReadyTimeoutMs } = await import('../index.js');
+  assert.ok(Number.isSafeInteger(imReadyTimeoutMs) && imReadyTimeoutMs > 0 && imReadyTimeoutMs <= 60000);
+});
+
+test('managed authentication requires the declared transport handlers', async () => {
+  const { validateImProvider } = await import('../index.js');
+  const api = { send(){}, identity(){}, listen(){} };
+  assert.throws(() => validateImProvider(['message.listen'], api, 'app_secret'), /authenticate/);
+  assert.throws(() => validateImProvider(['message.send'], api, 'qr'), /authentication/);
+  validateImProvider(['message.listen'], {...api, authenticate(){}, setup(){}}, 'app_secret');
+});

@@ -1,4 +1,9 @@
 {
+  "readyTimeoutMs": 60000,
+  "authentication": {
+    "app_secret": ["authenticate", "setup", "identity"],
+    "qr": ["start", "poll"]
+  },
   "operations": {
     "message.send": [
       "send"

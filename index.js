@@ -50,19 +50,27 @@ export function defineImConnector(options) {
 
 // Managed operations require host-provisioned credentials. Registry bundles
 // cannot request this trust level, even if they export matching handlers.
+export const imReadyTimeoutMs = contract.readyTimeoutMs;
 export const imHandlers = Object.freeze(Object.fromEntries(Object.entries({
   ...contract.operations, ...contract.managed,
 }).map(([key, methods]) => [key, Object.freeze(methods)])));
 
-export function validateImProvider(capabilities, handlers) {
+export function validateImProvider(capabilities, handlers, authentication) {
   if (!Array.isArray(capabilities) || !capabilities.length || new Set(capabilities).size !== capabilities.length)
     throw Error('Invalid IM capabilities');
+  const requiredMethods = new Set();
+  if (authentication !== undefined) {
+    if (!Object.hasOwn(contract.authentication, authentication)
+        || (authentication === 'qr') !== capabilities.includes('auth.qr')) throw Error('Invalid IM authentication');
+    for (const method of contract.authentication[authentication]) requiredMethods.add(method);
+  }
   for (const key of capabilities) {
     const required = Object.hasOwn(contract.managed,key) ? 'message.send' : 'message.listen';
     if (!Object.hasOwn(imHandlers,key) || key !== 'message.send' && !capabilities.includes(required))
       throw Error('Invalid IM capability ' + key);
-    for (const method of imHandlers[key]) {
-      if (!Object.hasOwn(handlers,method) || typeof handlers[method] !== 'function') throw Error('Missing IM handler ' + method);
-    }
+    for (const method of imHandlers[key]) requiredMethods.add(method);
+  }
+  for (const method of requiredMethods) {
+    if (!Object.hasOwn(handlers,method) || typeof handlers[method] !== 'function') throw Error('Missing IM handler ' + method);
   }
 }

@@ -104,13 +104,13 @@ installation. Just exporting a function does not give it permission to run.
 | Capability | Handler | Result |
 | --- | --- | --- |
 | `message.send` | `send` | Return `true` after the destination confirms the notification. Reuse `deliveryId` on retry. |
-| `message.listen` | `identity`, `listen` | Return a stable account @${id,name}`. Emit one `ready` event and then stream `message` or `invalid` events. |
-| `message.reply` | `reply` | Reply to `target` with `text`, deduplicating by `uuid`. Return an `ImReceipt`. |
-| `message.react` | `react` | Acknowledge a message by reaction. Return an `ImReceipt`. |
+| `message.listen` | `identity`, `listen` | Return a stable account `{id,name}`. Emit one `ready` event and then stream `message` or `invalid` events. |
+| `message.reply` | `reply` | Reply to `target` in `chat` with `text`, deduplicating by `uuid`. Return an `ImReceipt`. |
+| `message.react` | `react` | React to `target` in `chat`. Return an `ImReceipt`. |
 | `message.history` | `history` | Return a page of events, explicit deletions or per-item errors with `more` and an optional cursor. |
 | `message.context` | `context` | Return an `ImContext` page for the trigger chat or an explicit unavailable result. |
-| `message.attachment` | `attachment` | Return base64 image `bytes` for `messageId` and `key`. |
-| `chat.list` | `chats` | Return `items` of @${id,name}` and an optional opaque `continuation`. |
+| `message.attachment` | `attachment` | Return base64 image `bytes` for `chat`, `messageId` and `key`. |
+| `chat.list` | `chats` | Return `items` of `{id,name}` and an optional opaque `continuation`. |
 | `chat.members` | `members` | Return the same page shape for the selected chat. |
 
 All optional subscription operations require `message.listen`. Keep Git
@@ -119,8 +119,13 @@ and IM in separate packages. `auth.qr` (start, poll) and `session.refresh`
 updates delivery context only. Registry packages cannot request managed
 credentials or host tooling.
 
-Use stable identifiers and millisecond timestamps in `ImMessage` for both
-live events and history. List authorized image keys in `images`. Include
+Treat IDs as opaque strings. A chat is unique within a connection. Message
+and topic IDs are unique within their chat and may repeat in other chats.
+Use the same IDs and millisecond timestamps in live events and history.
+A history item has one outcome, either `{event}`, `{deleted}` or
+`{resource,error}`. Omit self messages. Do not emit empty entries.
+Emit `ready` within `imReadyTimeoutMs` (60 seconds) of listener startup.
+Heartbeat responses do not extend this deadline. List authorized image keys in `images`. Include
 `chat_id` on every context row. A listener can emit
 `await this.emit({ type: 'ready' })` followed by
 `await this.emit({ type: 'message', message })`. Keep the listener running
@@ -137,6 +142,12 @@ letter or digit. Each value is limited to 1 MiB. The runner writes private
 files atomically below the assigned UUID directory. Secrets have a separate
 key space. They are plaintext files protected by filesystem permissions.
 There is no cross-key transaction. Serialize read-modify-write operations.
+When Orbit saves an IM listener, `identity` runs in a separate worker with
+a private snapshot. Saving publishes that snapshot with the selected identity
+and credential revision. A rejected save, an explicit verification or a
+listener startup probe discards its writes. If the active worker changes
+the snapshot during a save, retry the save against the new state.
+Settings methods run in a separate preview worker without stored credentials.
 Use storage for connection state shared by all namespaces. Consumer offsets
 and business acknowledgements belong to the server. Metadata, settings
 previews and unbound calls cannot access connection storage.
