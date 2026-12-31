@@ -13,9 +13,11 @@ test('build a single internal connector independently from the registry publishe
   const cli = (...args) => execFileSync(process.execPath, [fileURLToPath(new URL('../build.js', import.meta.url)), ...args],
     { cwd: dir, stdio: 'pipe' });
   const read = name => readFileSync(join(dir, 'out', name));
-  const metadata = { id: 'example', name: 'Example', description: 'Alerts', version: '1.2.3',
+  const metadata = { api: 2, id: 'example', name: 'Example', description: 'Alerts', version: '1.2.3',
     permissions: [{ kind: 'process:exec', command: 'tool', args: [['send', '*']] }],
     origin: 'https://chat.example.org', capabilities: ['message.send'], frontend: { settings: 'form.html' } };
+  writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ ...metadata, api: 1 }));
+  assert.throws(() => cli('validate', '.'));
   writeFileSync(join(dir, 'plugin.json'), JSON.stringify(metadata));
   writeFileSync(join(dir, 'backend.js'), '({send(){return true;}})');
   writeFileSync(join(dir, 'form.html'), '<p>Connect</p>');

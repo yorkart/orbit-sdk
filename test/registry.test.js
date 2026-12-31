@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { unzipSync, zipSync } from 'fflate';
 import assert from 'node:assert/strict';
 import { defineConnector, defineGitConnector, encodeBundle, decodeBundle, registry } from '../index.js';
 
@@ -62,4 +63,21 @@ test('process permissions survive packaging but stay out of the metadata-only re
     assert.throws(() => defineGitConnector({ ...options, permissions: invalid }), /process/);
     assert.throws(() => encodeBundle({ ...plugin, permissions: invalid }), /process/);
   }
+});
+
+test('v1 manifests cannot be repackaged or silently upgraded', () => {
+  assert.throws(() => defineGitConnector({ ...options, api: 1 }), /v2/);
+  const plugin = defineGitConnector(options);
+  assert.equal(plugin.api, 2);
+  assert.throws(() => encodeBundle({ ...plugin, api: 1 }), /v2/);
+  assert.equal(registry([encodeBundle(plugin)], { name: 'test', version: '2' }).schemaVersion, 2);
+});
+
+test('an earlier bundle without a worker contract is rejected before invocation', () => {
+  const files = unzipSync(encodeBundle(defineGitConnector(options)));
+  const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']));
+  assert.equal(manifest.runtime,'worker');
+  delete manifest.runtime;
+  files['manifest.json'] = Buffer.from(JSON.stringify(manifest));
+  assert.throws(() => decodeBundle(zipSync(files)), /runtime/);
 });

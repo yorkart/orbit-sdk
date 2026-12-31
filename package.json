@@ -1,6 +1,6 @@
 {
   "name": "@yorkart/orbit-sdk",
-  "version": "0.2.0",
+  "version": "2.0.0",
   "type": "module",
   "license": "UNLICENSED",
   "engines": {
@@ -12,7 +12,8 @@
   "exports": {
     ".": "./index.js",
     "./bridge": "./bridge.js",
-    "./registry.schema.json": "./registry.schema.json"
+    "./registry.schema.json": "./registry.schema.json",
+    "./runner": "./runner.mjs"
   },
   "files": [
     "index.js",
@@ -20,7 +21,11 @@
     "build.js",
     "index.d.ts",
     "bundle.js",
-    "registry.schema.json"
+    "registry.schema.json",
+    "runner.mjs",
+    "engine.mjs",
+    "storage.mjs",
+    "command.mjs"
   ],
   "scripts": {
     "test": "node --test"
