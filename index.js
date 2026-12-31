@@ -1,7 +1,8 @@
+import contract from './im.json' with { type: 'json' };
 import { validateExecution } from './bundle.js';
 export { encodeBundle, decodeBundle, registry, filename } from './bundle.js';
 
-const reserved = new Set(['tasks', 'automation', 'feishu', 'wechat', 'orbit', 'repository', 'git', 'constructor',
+const reserved = new Set(['im', 'tasks', 'automation', 'feishu', 'wechat', 'orbit', 'repository', 'git', 'constructor',
   'settings', 'ticket', 'trigger', 'thread', 'skill', 'prompts', 'runtime', 'evaluation', 'namespaces', 'config', 'platforms', 'catalog']);
 
 export function defineConnector({ api = 2, id, name, version, description, origin, capabilities, handlers, html, permissions, size = 'medium', git }) {
@@ -11,9 +12,11 @@ export function defineConnector({ api = 2, id, name, version, description, origi
     throw Error('Invalid connector metadata');
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.origin !== origin || origin.length > 256) throw Error('Declare one HTTPS origin');
-  if (!Array.isArray(capabilities) || !capabilities.length || capabilities.some(key => !['message.send', 'message.listen', 'message.reply', 'message.history', 'git.listen', 'git.reply'].includes(key))
-    || !!git !== capabilities.includes('git.listen') || (!git && capabilities.includes('git.reply')) || (capabilities.some(c => c === 'message.reply' || c === 'message.history') && !capabilities.includes('message.listen')) || new Set(capabilities).size !== capabilities.length) throw Error('Invalid capabilities');
-  if (capabilities.includes('message.send') && !html) throw Error('Missing settings HTML');
+  if (!Array.isArray(capabilities) || !capabilities.length || new Set(capabilities).size !== capabilities.length ||
+    (git ? !capabilities.includes('git.listen') || capabilities.some(c => !['git.listen','git.reply'].includes(c))
+      : capabilities.some(c => !Object.hasOwn(contract.operations,c) || c !== 'message.send' && !capabilities.includes('message.listen'))))
+    throw Error('Invalid capabilities');
+  if (!git && !html) throw Error('Missing settings HTML');
   if (html && (!['small','medium','large','fullscreen'].includes(size) || html.length > 256 * 1024)) throw Error('Invalid settings HTML');
   if (typeof handlers !== 'string' || !handlers.trim() || handlers.length > 128 * 1024) throw Error('Invalid backend');
   validateExecution(permissions, git?.authentication);
@@ -41,6 +44,25 @@ export function defineGitConnector({ noun = 'PR', reviewPath = 'pull', skill, we
 }
 
 export function defineImConnector(options) {
-  if (!options.capabilities?.every(item => item.startsWith('message.'))) throw Error('Invalid IM capabilities');
+  if (options.git) throw Error('Invalid IM capabilities');
   return defineConnector(options);
+}
+
+// Managed operations require host-provisioned credentials. Registry bundles
+// cannot request this trust level, even if they export matching handlers.
+export const imHandlers = Object.freeze(Object.fromEntries(Object.entries({
+  ...contract.operations, ...contract.managed,
+}).map(([key, methods]) => [key, Object.freeze(methods)])));
+
+export function validateImProvider(capabilities, handlers) {
+  if (!Array.isArray(capabilities) || !capabilities.length || new Set(capabilities).size !== capabilities.length)
+    throw Error('Invalid IM capabilities');
+  for (const key of capabilities) {
+    const required = Object.hasOwn(contract.managed,key) ? 'message.send' : 'message.listen';
+    if (!Object.hasOwn(imHandlers,key) || key !== 'message.send' && !capabilities.includes(required))
+      throw Error('Invalid IM capability ' + key);
+    for (const method of imHandlers[key]) {
+      if (!Object.hasOwn(handlers,method) || typeof handlers[method] !== 'function') throw Error('Missing IM handler ' + method);
+    }
+  }
 }

@@ -25,7 +25,8 @@
     "runner.mjs",
     "engine.mjs",
     "storage.mjs",
-    "command.mjs"
+    "command.mjs",
+    "im.json"
   ],
   "scripts": {
     "test": "node --test"

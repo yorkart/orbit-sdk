@@ -1,4 +1,6 @@
-export type Capability = 'message.send' | 'message.listen' | 'message.reply' | 'message.history' | 'git.listen' | 'git.reply'
+export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members'
+export type ManagedImCapability = 'auth.qr' | 'session.refresh'
+export type Capability = ImCapability | 'git.listen' | 'git.reply'
 export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
 /** One argv pattern per grant. Only a final '*' matches a variable suffix. */
 export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][]; description?: string }
@@ -86,22 +88,44 @@ export type OutputFrame = { id: number } & (
   | { type: 'error'; error: {kind:string} })
 export interface ImMessage {
   id: string; chat: string; sender: string; direct: boolean; mentioned: boolean
-  thread: string; parent: string; time: number; text: string; root: string; human: boolean
+  thread: string; parent: string; time: number; text: string; root: string; human: boolean; images?:string[]
 }
 export type ImEvent = { type:'ready' } | { type:'message'; message:ImMessage } | { type:'invalid'; reason:string; resource:string; chat:string; direct:boolean }
 export interface Notification {
   title: string; body: string; body_label: string; markdown: boolean; error: boolean
   fields: {label: string; value: string; url: string | null}[]
 }
-export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: string }> {
-  send?: Handler<Auth & {message: Notification; deliveryId:string}, boolean | {retryWithoutContext:true}>
-  listen?: Handler<Auth & { account: Record<string, string> }, void>
-  history?: Handler<Auth & { chat:string; direct:boolean; start:number; end:number; cursor?:string; thread?:string },
-    {items: ({event:ImMessage}|{deleted:string}|{error:string})[]; more:boolean; cursor?:string}>
-  reply?: Handler<Auth & {target:string; text?:string; uuid:string}, unknown>
+export type ImChoice = { id:string; name:string }
+export type ImPage<T> = { items:T[]; continuation?:unknown }
+export type ImReceipt = {status:'sent'; data?:{chat_id?:string; thread_id?:string; root_id?:string}} | {status:'gone'|'ignored'}
+export interface ImContextMessage {
+  id:string; chat_id:string; from:string; at:string; text:string; images?:string[]; bot?:boolean; deleted?:boolean
 }
+export type ImContext = {status:'ok'; messages:ImContextMessage[]; next?:string|null}
+  | {status:'unavailable'; reason:string; code?:string}
+export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: string }> {
+  send?: Handler<Auth & {message: Notification; deliveryId:string}, true | {retryWithoutContext:true}>
+  identity?: Handler<Auth, ImChoice>
+  listen?: Handler<Auth & {account:{id:string}}, void>
+  history?: Handler<Auth & {account:{id:string}; chat:string; direct:boolean; start:number; end:number; cursor?:string; thread?:string},
+    {items: ({event:ImMessage}|{deleted:string}|{error:string})[]; more:boolean; cursor?:string}>
+  reply?: Handler<Auth & {target:string; text:string; uuid:string}, ImReceipt>
+  react?: Handler<Auth & {target:string; uuid:string}, ImReceipt>
+  chats?: Handler<Auth & {continuation?:unknown}, ImPage<ImChoice>>
+  members?: Handler<Auth & {chat:string; continuation?:unknown}, ImPage<ImChoice>>
+  context?: Handler<Auth & {meta:Record<string,unknown>; at:string; part:string; cursor?:string; continuation?:unknown}, ImContext | {continuation:unknown}>
+  attachment?: Handler<Auth & {messageId:string; key:string}, {bytes:string}>
+}
+export interface ManagedImHandlers {
+  start?: Handler<{previous?:string|null}, {qrcode:string; qrcode_img_content:string}>
+  poll?: Handler<{qrcode:string; code?:string}, {status:string; message:string; redirect?:string; restored?:boolean; account?:string; user?:string; credentials?:Record<string,string>}>
+  receive?: Handler<{cursor:string; user:string; token:string}, {cursor?:string; context?:string}>
+}
+export declare const imHandlers: Readonly<Record<ImCapability | ManagedImCapability, readonly string[]>>
+export declare function validateImProvider(capabilities: readonly string[], handlers: object): void
 export declare function defineImConnector(options: Omit<ConnectorOptions, 'capabilities'> & {
-  capabilities: Extract<Capability, `message.${string}`>[]
+  capabilities: ImCapability[]
+  html:string
 }): Connector
 export interface Review { repository: string; number: number; url: string }
 export type Publish = { publish: GitEvent[] } & (

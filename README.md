@@ -57,7 +57,7 @@ An index and its checksums are only as trustworthy as the publisher.
 
 ## Layout
 
-Create a folder under plugins/ for each connector. Supply plugin.json with `"api": 2`, a unique lowercase id, name, three-part numeric version and one HTTPS origin. A Git connector adds a git object and SKILL.md. A messaging connector needs `"capabilities": ["message.send"]` and `"frontend": {"settings":"index.html","size":"medium"}`. The CLI injects a message bridge into the self-contained HTML page. See index.d.ts for the contracts.
+Create a folder under plugins/ for each connector. Supply plugin.json with `"api": 2`, a unique lowercase id, name, three-part numeric version and one HTTPS origin. A Git connector adds a git object and SKILL.md. A messaging connector declares `message.send`, `message.listen` or both and supplies `"frontend": {"settings":"index.html","size":"medium"}`. The CLI injects a message bridge into the self-contained HTML page. See index.d.ts for the contracts.
 
 ## Plugin API v2
 
@@ -95,15 +95,38 @@ one opaque `continuation` to let the server recheck repository access between
 the initial probe and deeper checks. A Git reply permits one write. Use the
 preflight handler for deduplication and reuse the delivery ID.
 
-Use `defineImConnector` and `ImHandlers` for messaging. Declare only the
-capabilities you implement. `message.send` accepts a notification and delivery ID.
-`message.listen` opens an event stream. `message.reply` and `message.history`
-require listening. The same `ImMessage` represents a live or historical message.
-Use stable message, sender, chat and thread IDs. A handler can emit
-`await this.emit({ type: 'ready' })` and then
-`await this.emit({ type: 'message', message })`. Orbit currently connects
-inbound IM subscriptions to the pinned Feishu provider. Adding a capability
-to a registry manifest alone does not create a consumer or a settings page.
+Use `defineImConnector` and `ImHandlers` for messaging. The settings page
+saves public `config` and an optional write-only `secret`. A registry plugin
+can provide notifications, subscriptions or both. It needs a settings page
+even when it only listens. Orbit checks the methods in `imHandlers` at
+installation. Just exporting a function does not give it permission to run.
+
+| Capability | Handler | Result |
+| --- | --- | --- |
+| `message.send` | `send` | Return `true` after the destination confirms the notification. Reuse `deliveryId` on retry. |
+| `message.listen` | `identity`, `listen` | Return a stable account @${id,name}`. Emit one `ready` event and then stream `message` or `invalid` events. |
+| `message.reply` | `reply` | Reply to `target` with `text`, deduplicating by `uuid`. Return an `ImReceipt`. |
+| `message.react` | `react` | Acknowledge a message by reaction. Return an `ImReceipt`. |
+| `message.history` | `history` | Return a page of events, explicit deletions or per-item errors with `more` and an optional cursor. |
+| `message.context` | `context` | Return an `ImContext` page for the trigger chat or an explicit unavailable result. |
+| `message.attachment` | `attachment` | Return base64 image `bytes` for `messageId` and `key`. |
+| `chat.list` | `chats` | Return `items` of @${id,name}` and an optional opaque `continuation`. |
+| `chat.members` | `members` | Return the same page shape for the selected chat. |
+
+All optional subscription operations require `message.listen`. Keep Git
+and IM in separate packages. `auth.qr` (start, poll) and `session.refresh`
+(receive) are reserved for distribution-managed programs. Session refresh
+updates delivery context only. Registry packages cannot request managed
+credentials or host tooling.
+
+Use stable identifiers and millisecond timestamps in `ImMessage` for both
+live events and history. List authorized image keys in `images`. Include
+`chat_id` on every context row. A listener can emit
+`await this.emit({ type: 'ready' })` followed by
+`await this.emit({ type: 'message', message })`. Keep the listener running
+until cancelled. Orbit shares that stream by connection UUID and tracks
+each namespace's delivery separately. Event writes do not receive business
+acknowledgements. Store protocol cursors separately from consumer progress.
 
 ### Connection storage
 
@@ -231,4 +254,4 @@ See the GitHub and GitLab packages in orbit-plugins for full examples. Use a uni
 
 ## Messaging
 
-Message handlers receive `{message, deliveryId, config, secret}`. Return true only on confirmed delivery. ui_NAME methods receive `{input, config}` without stored credentials. Settings call window.orbit.ready(), getContext(), getConfig(), setDirty(boolean), invoke(name, input), saveConfig(value, revision, secret) and close(). All calls return promises. Save returns `{id, revision}`. Omit the secret to preserve it. Store credentials in the secret field because the settings page can read value.
+Notification handlers receive `{message, deliveryId, config, secret}`. Return true only on confirmed delivery. ui_NAME methods receive `{input, config}` without stored credentials. Settings call window.orbit.ready(), getContext(), getConfig(), setDirty(boolean), invoke(name, input), saveConfig(value, revision, secret) and close(). All calls return promises. Save returns `{id, revision}`. Omit the secret to preserve it. Store credentials in the secret field because the settings page can read value.

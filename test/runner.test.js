@@ -93,7 +93,24 @@ test('rejects legacy initialization and IM capability mismatches', async t => {
   const done = once(child, 'exit');
   send({ id: 0, method: 'initialize', params: { api: 1, handlers: '{}' } });
   assert.equal((await done)[0],70);
-  const input = { id:'chat-service', name:'Chat', version:'1.0.0', origin:'https://chat.example.org', handlers:'({async listen(){}})' };
+  const input = { html:'<form></form>', id:'chat-service', name:'Chat', version:'1.0.0', origin:'https://chat.example.org', handlers:'({async listen(){}})' };
   assert.throws(()=>defineImConnector({...input,capabilities:['message.history']}));
   assert.equal(defineImConnector({...input,capabilities:['message.listen']}).api,2);
+});
+
+test('IM contracts separate subscription operations from managed login and session refresh', async () => {
+  const { imHandlers, validateImProvider } = await import('../index.js');
+  const input = { id:'custom-chat', name:'Chat', version:'1.0.0', origin:'https://example.org', html:'<form/>', handlers:'({})' };
+  assert.throws(() => defineImConnector({...input, html:undefined, capabilities:['message.listen']}), /settings HTML/);
+  assert.throws(() => defineImConnector({...input, capabilities:['message.listen','git.listen']}));
+  for (const key of Object.keys(imHandlers)) {
+    if (key !== 'message.send' && key !== 'message.listen')
+      assert.throws(() => defineImConnector({...input, capabilities:['message.send',key]}));
+  }
+  for (const key of ['auth.qr','session.refresh'])
+    assert.throws(() => defineImConnector({...input, capabilities:['message.listen',key]}));
+  assert.throws(() => validateImProvider(['message.listen'],{listen(){}}),/identity/);
+  assert.throws(() => validateImProvider(['message.send','auth.qr'],{send(){},start(){}}),/poll/);
+  assert.throws(() => validateImProvider(['message.listen','chat.members'],{identity(){},listen(){}}),/members/);
+  validateImProvider(['message.send','session.refresh'],{send(){},receive(){}});
 });

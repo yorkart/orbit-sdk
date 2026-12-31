@@ -28,7 +28,12 @@
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
-            "items": { "enum": ["message.send", "message.listen", "message.reply", "message.history", "git.listen", "git.reply"] }
+            "oneOf": [
+              { "items": { "enum": ["git.listen", "git.reply"] }, "contains": { "const": "git.listen" } },
+              { "items": { "not": { "enum": ["git.listen", "git.reply"] } },
+                "anyOf": [{ "contains": { "const": "message.listen" } }, { "items": { "const": "message.send" } }] }
+            ],
+            "items": { "enum": ["message.send", "message.listen", "message.reply", "message.react", "message.history", "message.context", "message.attachment", "chat.list", "chat.members", "git.listen", "git.reply"] }
           },
           "distribution": {
             "type": "object",
