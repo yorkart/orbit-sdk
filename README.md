@@ -6,7 +6,7 @@ Install the resulting tarball in the project that maintains your connector sourc
 ## Build and distribute
 
 ```sh
-npm install --no-save --ignore-scripts /path/to/yorkart-orbit-sdk-0.2.0.tgz
+npm install --no-save --ignore-scripts /path/to/yorkart-orbit-sdk-2.0.0.tgz
 npx orbit-plugin validate plugins
 npx orbit-plugin build plugins --out dist
 npx orbit-plugin registry dist --name "Internal plugins" --version r42 --base-url https://artifacts.example.org/r42/
@@ -26,11 +26,11 @@ with illustrative size and digest values.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "name": "Internal plugins",
   "version": "r42",
   "plugins": [{
-    "api": 1,
+    "api": 2,
     "type": "connector",
     "id": "company-git",
     "name": "Company Git",
@@ -57,9 +57,129 @@ An index and its checksums are only as trustworthy as the publisher.
 
 ## Layout
 
-Create a folder under plugins/ for each connector. Supply plugin.json with a unique lowercase id, name, three-part numeric version and one HTTPS origin. A Git connector adds a git object and SKILL.md. A messaging connector needs `"capabilities": ["message.send"]` and `"frontend": {"settings":"index.html","size":"medium"}`. The CLI injects a message bridge into the self-contained HTML page. See index.d.ts for the contracts.
+Create a folder under plugins/ for each connector. Supply plugin.json with `"api": 2`, a unique lowercase id, name, three-part numeric version and one HTTPS origin. A Git connector adds a git object and SKILL.md. A messaging connector declares `message.send`, `message.listen` or both and supplies `"frontend": {"settings":"index.html","size":"medium"}`. The CLI injects a message bridge into the self-contained HTML page. See index.d.ts for the contracts.
 
-backend.js contains a single JavaScript object expression without imports or a trailing semicolon. Each invocation runs in a fresh QuickJS context with JSON input. Generator methods yield requests such as `{path: '/user', headers: {authorization: 'Bearer ' + token}}` and receive parsed JSON responses. Requests must stay on the declared HTTPS origin. Redirects are disabled. An invocation allows 32 operations or 512 for polling, up to 30 seconds and 2 MiB per response. Throw on incomplete data to preserve the polling cursor. Never return credentials in errors, results or UI actions.
+## Plugin API v2
+
+The SDK ships `runner.mjs` as the reference Node 24 child process. A package
+provides a single JavaScript object expression in `backend.js`. Use method
+syntax to access the local SDK. Handlers can return JSON directly or asynchronously.
+Use one awaited request at a time within each invocation.
+
+```js
+({
+  async send({ secret, message, deliveryId }) {
+    const result = await this.http({
+      method: 'POST', path: '/notify', headers: { authorization: 'Bearer ' + secret },
+      body: { id: deliveryId, title: message.title },
+    });
+    return result.ok === true;
+  }
+})
+```
+
+The parent starts a worker for a connection UUID, multiplexes calls and
+can replace it at any time. Every invocation has fresh JavaScript globals.
+The SDK performs HTTP requests and approved CLI operations in that child.
+A handler has no access to Node imports or the parent process. Use a relative
+path on the declared HTTPS origin. Redirects are disabled. Limits include
+32 operations per ordinary invocation, 512 during Git collection and 2 MiB per
+HTTP response. Throw on incomplete data. Keep credentials out of results,
+error messages, events and checkpoints.
+
+### Git and IM
+
+Use `defineGitConnector` and `GitHandlers` for account identity, repository
+verification, collection, contextual reads and replies. Verification can return
+one opaque `continuation` to let the server recheck repository access between
+the initial probe and deeper checks. A Git reply permits one write. Use the
+preflight handler for deduplication and reuse the delivery ID.
+
+Use `defineImConnector` and `ImHandlers` for messaging. The settings page
+saves public `config` and an optional write-only `secret`. A registry plugin
+can provide notifications, subscriptions or both. It needs a settings page
+even when it only listens. Orbit checks the methods in `imHandlers` at
+installation. Just exporting a function does not give it permission to run.
+
+| Capability | Handler | Result |
+| --- | --- | --- |
+| `message.send` | `send` | Return `true` after the destination confirms the notification. Reuse `deliveryId` on retry. |
+| `message.listen` | `identity`, `listen` | Return a stable account `{id,name}`. Emit one `ready` event and then stream `message` or `invalid` events. |
+| `message.reply` | `reply` | Reply to `target` in `chat` with `text`, deduplicating by `uuid`. Return an `ImReceipt`. |
+| `message.react` | `react` | React to `target` in `chat`. Return an `ImReceipt`. |
+| `message.history` | `history` | Return a page of events, explicit deletions or per-item errors with `more` and an optional cursor. |
+| `message.context` | `context` | Return an `ImContext` page for the trigger chat or an explicit unavailable result. |
+| `message.attachment` | `attachment` | Return base64 image `bytes` for `chat`, `messageId` and `key`. |
+| `chat.list` | `chats` | Return `items` of `{id,name}` and an optional opaque `continuation`. |
+| `chat.members` | `members` | Return the same page shape for the selected chat. |
+
+All optional subscription operations require `message.listen`. Keep Git
+and IM in separate packages. `auth.qr` (start, poll) and `session.refresh`
+(receive) are reserved for distribution-managed programs. Session refresh
+updates delivery context only. Registry packages cannot request managed
+credentials or host tooling.
+
+Treat IDs as opaque strings. A chat is unique within a connection. Message
+and topic IDs are unique within their chat and may repeat in other chats.
+Use the same IDs and millisecond timestamps in live events and history.
+A history item has one outcome, either `{event}`, `{deleted}` or
+`{resource,error}`. Omit self messages. Do not emit empty entries.
+Emit `ready` within `imReadyTimeoutMs` (60 seconds) of listener startup.
+Heartbeat responses do not extend this deadline. List authorized image keys in `images`. Include
+`chat_id` on every context row. A listener can emit
+`await this.emit({ type: 'ready' })` followed by
+`await this.emit({ type: 'message', message })`. Keep the listener running
+until cancelled. Orbit shares that stream by connection UUID and tracks
+each namespace's delivery separately. Event writes do not receive business
+acknowledgements. Store protocol cursors separately from consumer progress.
+
+### Connection storage
+
+`this.storage` and `this.secrets` each implement `get`, `set`, `delete` and
+`list` for JSON values. A missing key returns `null`. Keys contain at most
+120 ASCII letters, digits, periods, hyphens or underscores and begin with a
+letter or digit. Each value is limited to 1 MiB. The runner writes private
+files atomically below the assigned UUID directory. Secrets have a separate
+key space. They are plaintext files protected by filesystem permissions.
+There is no cross-key transaction. Serialize read-modify-write operations.
+When Orbit saves an IM listener, `identity` runs in a separate worker with
+a private snapshot. Saving publishes that snapshot with the selected identity
+and credential revision. A rejected save, an explicit verification or a
+listener startup probe discards its writes. If the active worker changes
+the snapshot during a save, retry the save against the new state.
+Settings methods run in a separate preview worker without stored credentials.
+Use storage for connection state shared by all namespaces. Consumer offsets
+and business acknowledgements belong to the server. Metadata, settings
+previews and unbound calls cannot access connection storage.
+
+### Wire protocol
+
+Use one JSON object per line over private stdin and stdout. Only the parent
+initiates operations. It never accepts a request to run a command, perform
+network I/O or access a file. The runner accepts these stdin frames.
+
+| Method | Input |
+| --- | --- |
+| `initialize` | ID 0, `params` with `api: 2`, `handlers` and optional storage `root` |
+| `invoke` | Positive integer ID and `params` with `name`, `input` and optional host-selected `policy` |
+| `cancel` | `params.call` selects a pending call |
+| `ping` | ID −1, returns resident bytes |
+| `shutdown` | Exits the worker |
+
+Stdout frames carry the call ID. A `result` or sanitized `error` terminates
+the call. An `event` carries an increasing `sequence` starting at one and a
+`value`. Calls may interleave. See `CommandFrame` and `OutputFrame`.
+Frames are limited to 8 MiB. Awaiting `publish` or `emit` only drains the
+worker output. The server validates each event, waits for each consumer and
+advances successful subscriptions independently. A rejected batch cancels
+the call. Expect replay from the last durable cursor and deduplicate by ID.
+
+Ordinary calls have deadlines. Streams use cancellation and heartbeat
+monitoring. A crash fails outstanding calls and the next authorized call can
+start a fresh worker. An interrupted write may already have succeeded. Never
+replay one blindly. Use trusted publishers and commands. The process boundary
+contains crashes and is insufficient for executing hostile native code.
+Use the `orbit.connect.v2` settings bridge. Rebuild packages with this SDK. It writes `runtime: "worker"` in the archive manifest. Older archives are rejected.
 
 ## Local programs
 
@@ -97,11 +217,11 @@ There is no shell parsing or runtime substitution. Avoid variable suffixes when 
 different option would change the intended operation.
 
 ```js
-const rows = yield {
+const rows = await this.exec({
   kind: "process:exec",
   command: "forge-cli",
   args: ["mr", "list", "--page", String(page)]
-}
+});
 ```
 
 Use only in Git handlers with I/O or in message delivery. The executable runs as
@@ -135,14 +255,14 @@ The CLI calls `defineGitConnector` for a manifest like this one.
 Orbit handles the namespace token dialog, repository selection, matching, authorization, scheduling, cursors, deduplication and binding. Reviews use `/{repository}/{reviewPath}/{number}` on git.webOrigin or the API origin. Handlers read `this.platform.id` and `this.platform.webOrigin`. The defaults are PR, pull, nested repository paths and the artifact kind `<id>.review`. Use layout owner to require two path segments.
 
 - Implement identity, verify, facts, pollIntake and pollPull. Return a stable account ID and login. Verify returns true or an access report for each repository.
-- Return an event array or yield batches with `{publish: events, next: page}` and return any remaining events. Use stable native IDs and timestamps. Ignore the configured account. For pollPull, resume a partial follow with the supplied continuation.
-- In pollIntake, yield `{publish: events, checkpoint: cursor}` after each completed unit of work. A checkpoint is an opaque nonempty string of at most 1024 characters identifying the next unread item in the current repository window. Orbit may stop at any checkpoint and resume with the same since and until plus the saved continuation. Include nested pagination state when applicable. Return the remaining event array only when the whole window is complete. Keep the cursor free of credentials. Increment the plugin version when changing cursor formats.
+- Return an event array or stream batches with `await this.publish({publish: events, next: page})` and return any remaining events. Use stable native IDs and timestamps. Ignore the configured account. For pollPull, resume a partial follow with the supplied continuation.
+- In pollIntake, use `await this.publish({publish: events, checkpoint: cursor})` after each completed unit of work. A checkpoint is an opaque nonempty string of at most 1024 characters identifying the next unread item in the current repository window. Orbit may stop at any checkpoint and resume with the same since and until plus the saved continuation. Include nested pagination state when applicable. Return the remaining event array only when the whole window is complete. Keep the cursor free of credentials. Increment the plugin version when changing cursor formats.
 - Set response to page to receive `{data, next}` with X-Next-Page, optional to receive null for 404 and 410, or checks to handle restricted CI access. Set permissionsHeader for a provider's endpoint permissions header. Rate limits remain retryable.
 - Enable git.replies and implement reply to send comments. Supply address on events and use the provided marker for deduplication. POST is available only inside reply. The preflight feature adds prepareReply for read-only deduplication before the account and repository are rechecked. Return sent, gone or a plan with path and optional inline status. The plan is passed to reply.
-- Optional features include issues, checks, inline-reply and markdown-mentions. The context feature adds read and six synchronous metadata handlers listed in GitHandlers. Metadata handlers cannot yield I/O.
+- Optional features include issues, checks, inline-reply and markdown-mentions. The context feature adds read and five metadata handlers listed in GitHandlers. Metadata handlers cannot request I/O.
 
 See the GitHub and GitLab packages in orbit-plugins for full examples. Use a unique ID for an enterprise instance, update its service origins and skill, and build it in a private registry.
 
 ## Messaging
 
-Message handlers receive `{message, deliveryId, config, secret}`. Return true only on confirmed delivery. ui_NAME methods receive `{input, config}` without stored credentials. Settings call window.orbit.ready(), getContext(), getConfig(), setDirty(boolean), invoke(name, input), saveConfig(value, revision, secret) and close(). All calls return promises. Save returns `{id, revision}`. Omit the secret to preserve it. Store credentials in the secret field because the settings page can read value.
+Notification handlers receive `{message, deliveryId, config, secret}`. Return true only on confirmed delivery. ui_NAME methods receive `{input, config}` without stored credentials. Settings call window.orbit.ready(), getContext(), getConfig(), setDirty(boolean), invoke(name, input), saveConfig(value, revision, secret) and close(). All calls return promises. Save returns `{id, revision}`. Omit the secret to preserve it. Store credentials in the secret field because the settings page can read value.

@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { mkdtemp, rm, stat, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { defineImConnector } from '../index.js';
+
+function runtime(t, root) {
+  const runner = fileURLToPath(new URL('../runner.mjs', import.meta.url));
+  const child = spawn(process.execPath, ['--permission', ...['engine','storage','command'].map(file =>
+    '--allow-fs-read=' + fileURLToPath(new URL('../' + file + '.mjs', import.meta.url))),
+    ...(root ? ['--allow-fs-read=' + root, '--allow-fs-write=' + root] : []), runner], {
+    stdio: ['pipe', 'pipe', 'ignore'], env: {},
+  });
+  t.after(() => child.kill());
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const send = frame => child.stdin.write(JSON.stringify(frame) + '\n');
+  const receive = async () => JSON.parse((await lines.next()).value);
+  return {
+    send, receive, child,
+    async load(handlers) {
+      send({ id: 0, method: 'initialize', params: { api: 2, handlers, root } });
+      assert.deepEqual(await receive(), { id: 0, type: 'result', result: { api: 2 } });
+    },
+    call(id, name, input, policy) { send({ id, method:'invoke', params:{ name, input, policy } }); },
+  };
+}
+
+test('a single invocation emits ordered batches without any acknowledgement or network proxy', async t => {
+  const server = createServer((req,res) => res.end(JSON.stringify({ page:req.url }))).listen(0,'127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const w = runtime(t);
+  await w.load(`({ async pollIntake(path){
+    const page = await this.http({path});
+    await this.publish({publish:[page]});
+    await this.publish({publish:[],checkpoint:"next"});
+    return [];
+  } })`);
+  w.call(1,'pollIntake','/items',{origin,git:true,publish:true});
+  for (const [i, value] of [{publish:[{page:'/items'}]},{publish:[],checkpoint:'next'}].entries()) {
+    assert.deepEqual(await w.receive(), {id:1,type:'event',sequence:i+1,value:{kind:'batch',value,failed:false}});
+  }
+  assert.deepEqual(await w.receive(), {id:1,type:'result',result:[]});
+  w.call(2,'pollIntake','//example.invalid',{origin,git:true,publish:true});
+  assert.equal((await w.receive()).error.kind,'denied');
+});
+
+test('stream cancellation is per call and an event never requires a reply', async t => {
+  const w = runtime(t);
+  await w.load('({async listen(){await this.emit({type:"ready"});await this.delay(60000)}, ok(){return true}})');
+  w.call(1,'listen',{}, {stream:true,events:true});
+  assert.equal((await w.receive()).value.value.type,'ready');
+  w.send({method:'cancel',params:{call:1}});
+  w.call(2,'ok',{});
+  assert.deepEqual(await w.receive(),{id:2,type:'result',result:true});
+});
+
+test('UUID storage isolates secrets, rejects traversal and symlinks and survives restart', async t => {
+  const root = await mkdtemp(join(tmpdir(),'orbit-sdk-'));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const handlers = `({async save(){await this.secrets.set("key","private"); return this.storage.get("key")},
+    async read(key){return this.secrets.get(key)}, async erase(){await this.secrets.delete("key");return this.secrets.list()} })`;
+  const w = runtime(t,root);
+  await w.load(handlers);
+  w.call(1,'save',null,{storage:true});
+  assert.equal((await w.receive()).result,null);
+  assert.equal((await stat(join(root,'secrets/key'))).mode & 0o777,0o600);
+  w.child.kill();
+  const next = runtime(t,root);
+  await next.load(handlers);
+  await symlink('key',join(root,'secrets','link'));
+  for (const key of ['..','../key','link','/etc/passwd']) {
+    next.call(2,'read',key,{storage:true});
+    assert.equal((await next.receive()).type,'error');
+  }
+  next.call(3,'read','key',{storage:true});
+  assert.equal((await next.receive()).result,'private');
+  next.call(4,'read','key');
+  assert.equal((await next.receive()).error.kind,'metadata');
+  next.call(5,'erase',null,{storage:true});
+  assert.deepEqual((await next.receive()).result,[]);
+});
+
+test('rejects legacy initialization and IM capability mismatches', async t => {
+  const { child, send } = runtime(t);
+  const done = once(child, 'exit');
+  send({ id: 0, method: 'initialize', params: { api: 1, handlers: '{}' } });
+  assert.equal((await done)[0],70);
+  const input = { html:'<form></form>', id:'chat-service', name:'Chat', version:'1.0.0', origin:'https://chat.example.org', handlers:'({async listen(){}})' };
+  assert.throws(()=>defineImConnector({...input,capabilities:['message.history']}));
+  assert.equal(defineImConnector({...input,capabilities:['message.listen']}).api,2);
+});
+
+test('IM contracts separate subscription operations from managed login and session refresh', async () => {
+  const { imHandlers, validateImProvider } = await import('../index.js');
+  const input = { id:'custom-chat', name:'Chat', version:'1.0.0', origin:'https://example.org', html:'<form/>', handlers:'({})' };
+  assert.throws(() => defineImConnector({...input, html:undefined, capabilities:['message.listen']}), /settings HTML/);
+  assert.throws(() => defineImConnector({...input, capabilities:['message.listen','git.listen']}));
+  for (const key of Object.keys(imHandlers)) {
+    if (key !== 'message.send' && key !== 'message.listen')
+      assert.throws(() => defineImConnector({...input, capabilities:['message.send',key]}));
+  }
+  for (const key of ['auth.qr','session.refresh'])
+    assert.throws(() => defineImConnector({...input, capabilities:['message.listen',key]}));
+  assert.throws(() => validateImProvider(['message.listen'],{listen(){}}),/identity/);
+  assert.throws(() => validateImProvider(['message.send','auth.qr'],{send(){},start(){}}),/poll/);
+  assert.throws(() => validateImProvider(['message.listen','chat.members'],{identity(){},listen(){}}),/members/);
+  validateImProvider(['message.send','session.refresh'],{send(){},receive(){}});
+});

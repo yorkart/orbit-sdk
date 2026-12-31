@@ -30,10 +30,11 @@ export function validateExecution(permissions, authentication) {
 }
 
 export function encodeBundle({ handlers, frontend, git, ...metadata }) {
+  if (metadata.api !== 2) throw Error('Plugin API v2 required');
   validateExecution(metadata.permissions, git?.authentication);
   // Compile the expression for diagnostics without evaluating plugin code.
   new Script('(\n' + handlers + '\n)', { filename: 'backend.js' });
-  const manifest = { ...metadata, ...(frontend && { frontend: { size: frontend.size } }),
+  const manifest = { ...metadata, runtime: 'worker', ...(frontend && { frontend: { size: frontend.size } }),
     ...(git && { git: { ...git, skill: undefined } }) };
   const files = {
     'manifest.json': Buffer.from(JSON.stringify(manifest)),
@@ -59,9 +60,10 @@ export function decodeBundle(bytes) {
     if (!file?.length || sizes.get(name) !== file.length) throw Error('Missing or invalid ' + name);
     return new TextDecoder('utf-8', { fatal: true }).decode(file);
   };
-  const { frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
+  const { runtime, frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
+  if (runtime !== 'worker') throw Error('Unsupported plugin runtime');
   validateExecution(metadata.permissions, git?.authentication);
-  if (metadata.api !== 1 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
+  if (metadata.api !== 2 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
     || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(metadata.version) || 'handlers' in metadata
     || sizes.size !== 2 + Number(!!git) + Number(!!frontend) || frontend && 'html' in frontend || git && 'skill' in git) throw Error('Invalid manifest');
   return { ...metadata, handlers: read('backend.js'),
@@ -85,5 +87,5 @@ export function registry(bundles, { name, version, baseUrl }) {
     return { api, type, id, name, version, ...(description && { description }), origin,
       ...(git?.webOrigin && { webOrigin: git.webOrigin }), capabilities, distribution: { url, size: bytes.length, sha256 } };
   });
-  return { schemaVersion: 1, name, version, plugins };
+  return { schemaVersion: 2, name, version, plugins };
 }

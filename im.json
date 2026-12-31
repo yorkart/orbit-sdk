@@ -1,0 +1,46 @@
+{
+  "readyTimeoutMs": 60000,
+  "authentication": {
+    "app_secret": ["authenticate", "setup", "identity"],
+    "qr": ["start", "poll"]
+  },
+  "operations": {
+    "message.send": [
+      "send"
+    ],
+    "message.listen": [
+      "identity",
+      "listen"
+    ],
+    "message.reply": [
+      "reply"
+    ],
+    "message.react": [
+      "react"
+    ],
+    "message.history": [
+      "history"
+    ],
+    "message.context": [
+      "context"
+    ],
+    "message.attachment": [
+      "attachment"
+    ],
+    "chat.list": [
+      "chats"
+    ],
+    "chat.members": [
+      "members"
+    ]
+  },
+  "managed": {
+    "auth.qr": [
+      "start",
+      "poll"
+    ],
+    "session.refresh": [
+      "receive"
+    ]
+  }
+}

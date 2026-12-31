@@ -1,8 +1,11 @@
-export type Capability = 'message.send' | 'git.listen' | 'git.reply'
+export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members'
+export type ManagedImCapability = 'auth.qr' | 'session.refresh'
+export type Capability = ImCapability | 'git.listen' | 'git.reply'
 export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
 /** One argv pattern per grant. Only a final '*' matches a variable suffix. */
 export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][]; description?: string }
 export interface ConnectorOptions {
+  api?: 2
   permissions?: ProcessPermission[]
   id: string
   name: string
@@ -14,7 +17,7 @@ export interface ConnectorOptions {
   html?: string
   size?: 'small' | 'medium' | 'large' | 'fullscreen'
 }
-export type GitFeature = 'issues' | 'checks' | 'inline-reply' | 'context' | 'preflight' | 'markdown-mentions'
+export type GitFeature = 'issues' | 'checks' | 'inline-reply' | 'context' | 'preflight' | 'markdown-mentions' | 'separate-discussions'
 export type GitAuthentication = 'token' | 'plugin'
 export interface GitMetadata {
   authentication?: GitAuthentication
@@ -31,7 +34,7 @@ export interface GitOptions extends Omit<ConnectorOptions, 'capabilities'>, GitM
   webOrigin?: string
 }
 export interface Connector extends Omit<ConnectorOptions, 'html' | 'size'> {
-  api: 1
+  api: 2
   type: 'connector'
   frontend?: { html: string; size: string }
   git?: GitMetadata & { skill: string; noun: 'PR' | 'MR'; reviewPath: string; webOrigin?: string }
@@ -43,7 +46,7 @@ export interface RegistryEntry extends Omit<Connector, 'handlers' | 'frontend' |
   distribution: { url: string; sha256: string; size: number }
 }
 export interface RegistryOptions { name: string; version: string; baseUrl?: string }
-export interface Registry { schemaVersion: 1; name: string; version: string; plugins: RegistryEntry[] }
+export interface Registry { schemaVersion: 2; name: string; version: string; plugins: RegistryEntry[] }
 export declare function filename(plugin: Pick<Connector, 'id' | 'version'>): string
 export declare function encodeBundle(plugin: Connector): Uint8Array
 export declare function decodeBundle(bytes: Uint8Array): Connector
@@ -56,18 +59,90 @@ export interface Request {
   probe?: 'repository' | 'Issues' | 'Issue comments' | 'PR review comments' | 'CI checks' | 'branches'
   body?: unknown
 }
-export type Handler<T, R> = (input: T) => R | Generator<Request | ProcessRequest | Publish, R, unknown>
+export interface LocalStorage {
+  get<T = unknown>(key: string): Promise<T | null>
+  set(key: string, value: unknown): Promise<void>
+  delete(key: string): Promise<boolean>
+  list(): Promise<string[]>
+}
+export interface Runtime {
+  readonly storage: LocalStorage
+  readonly secrets: LocalStorage
+  http<T = unknown>(request: Request): Promise<T>
+  exec<T = unknown>(request: ProcessRequest): Promise<T>
+  publish(batch: Publish): Promise<void>
+  emit(event: ImEvent): Promise<void>
+  delay(ms: number): Promise<void>
+  nonce(): Promise<string>
+}
+export type Handler<T, R> = (this: Runtime, input: T) => R | Promise<R>
+export type CommandFrame =
+  | { id: 0; method: 'initialize'; params: { api: 2; handlers: string; root?: string } }
+  | { method: 'cancel'; params: { call: number } }
+  | { id: -1; method: 'ping' } | { method: 'shutdown' }
+  | { id: number; method: 'invoke'; params: { name: string; input: unknown; policy?: Record<string, unknown> } }
+export type OutputFrame = { id: number } & (
+  | { type: 'event'; sequence: number; value: {kind:'event'; value:ImEvent} | {kind:'batch'; value:Publish; failed:boolean} |
+      {kind:'write'} | {kind:'checks'; value:'verified'|'unavailable'} }
+  | { type: 'result'; result: unknown }
+  | { type: 'error'; error: {kind:string} })
+/** Opaque IDs. A message, topic or attachment is only unique within its chat. */
+export type ImTarget = { chat: string; target: string; uuid: string }
+export declare const imReadyTimeoutMs: number
+export interface ImMessage {
+  id: string; chat: string; sender: string; direct: boolean; mentioned: boolean
+  thread: string; parent: string; time: number; text: string; root: string; human: boolean; images?:string[]
+}
+export type ImEvent = { type:'ready' } | { type:'message'; message:ImMessage } | { type:'invalid'; reason:string; resource:string; chat:string; direct:boolean }
+export interface Notification {
+  title: string; body: string; body_label: string; markdown: boolean; error: boolean
+  fields: {label: string; value: string; url: string | null}[]
+}
+export type ImChoice = { id:string; name:string }
+export type ImPage<T> = { items:T[]; continuation?:unknown }
+export type ImReceipt = {status:'sent'; data?:{chat_id?:string; thread_id?:string; root_id?:string}} | {status:'gone'|'ignored'}
+export interface ImContextMessage {
+  id:string; chat_id:string; from:string; at:string; text:string; images?:string[]; bot?:boolean; deleted?:boolean
+}
+export type ImContext = {status:'ok'; messages:ImContextMessage[]; next?:string|null}
+  | {status:'unavailable'; reason:string; code?:string}
+export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: string }> {
+  send?: Handler<Auth & {message: Notification; deliveryId:string}, true | {retryWithoutContext:true}>
+  identity?: Handler<Auth, ImChoice>
+  listen?: Handler<Auth & {account:{id:string}}, void>
+  history?: Handler<Auth & {account:{id:string}; chat:string; direct:boolean; start:number; end:number; cursor?:string; thread?:string},
+    {items: ({event:ImMessage}|{deleted:string}|{error:string; resource:string})[]; more:boolean; cursor?:string}>
+  reply?: Handler<Auth & ImTarget & {text:string}, ImReceipt>
+  react?: Handler<Auth & ImTarget, ImReceipt>
+  chats?: Handler<Auth & {continuation?:unknown}, ImPage<ImChoice>>
+  members?: Handler<Auth & {chat:string; continuation?:unknown}, ImPage<ImChoice>>
+  context?: Handler<Auth & {meta:Record<string,unknown>; at:string; part:string; cursor?:string; continuation?:unknown}, ImContext | {continuation:unknown}>
+  attachment?: Handler<Auth & {chat:string; messageId:string; key:string}, {bytes:string}>
+}
+export interface ManagedImHandlers {
+  authenticate?: Handler<{appId:string; secret:string}, ImChoice>
+  setup?: Handler<{app:string; secret:string}, void>
+  start?: Handler<{previous?:string|null}, {qrcode:string; qrcode_img_content:string}>
+  poll?: Handler<{qrcode:string; code?:string; previous?:{account:string; user:string}}, {status:string; message:string; redirect?:string; restored?:boolean; credentials?:Record<string,string>}>
+  receive?: Handler<{cursor:string; user:string; token:string}, {cursor?:string; context?:string}>
+}
+export declare const imHandlers: Readonly<Record<ImCapability | ManagedImCapability, readonly string[]>>
+export declare function validateImProvider(capabilities: readonly string[], handlers: object, authentication?: 'qr' | 'app_secret'): void
+export declare function defineImConnector(options: Omit<ConnectorOptions, 'capabilities'> & {
+  capabilities: ImCapability[]
+  html:string
+}): Connector
 export interface Review { repository: string; number: number; url: string }
-export type Publish = { publish: Event[] } & (
+export type Publish = { publish: GitEvent[] } & (
   | { next?: string; checkpoint?: never }
   | { checkpoint: string; next?: never }
 )
-export interface Event {
+export interface GitEvent {
   issue?: boolean; url?: string; meta?: { root?: boolean; check?: boolean; discussion?: string }
   number: number; nativeId: string; kind: string; actor: string; human: boolean; at: string; text: string
   revision?: string; mentioned?: boolean; outcome?: 'merged' | 'closed'; address?: Record<string, string>
 }
-export interface Account { id: string; login: string; legacy?: boolean }
+export interface Account { id: string; login: string }
 export interface Access { intake?: boolean; checks?: 'verified' | 'no_branch' | 'unavailable'; comment?: boolean; review_reply?: boolean }
 export interface Reply {
   token: string; ref: Review; identity: Account; deliveryId: string; marker: string; text: string; address: Record<string, string>
@@ -76,9 +151,9 @@ export interface Window { token: string; identity: Account; repository: string; 
 type WithAuth<A extends GitAuthentication, T> = A extends 'plugin' ? Omit<T, 'token'> : T
 export interface GitHandlers<A extends GitAuthentication = 'token'> {
   identity: Handler<WithAuth<A, {token: string}>, Account>
-  verify: Handler<WithAuth<A, {token: string; repository: string}>, boolean | Access>
-  pollIntake: Handler<WithAuth<A, Window> & {tracked: string[]}, Event[]>
-  pollPull: Handler<WithAuth<A, Window> & {ref: Review; trackState: boolean; intakeSince?: string}, Event[]>
+  verify: Handler<WithAuth<A, {token: string; repository: string; continuation?:unknown}>, boolean | Access | {continuation:unknown}>
+  pollIntake: Handler<WithAuth<A, Window> & {tracked: string[]}, GitEvent[]>
+  pollPull: Handler<WithAuth<A, Window> & {ref: Review; trackState: boolean; intakeSince?: string}, GitEvent[]>
   facts: Handler<WithAuth<A, {token: string; identity: Account; ref: Review}>, {url: string; state: 'open' | 'closed'; authorId: string; headRepository: string; branch: string}>
   prepareReply?: Handler<WithAuth<A, Reply>, 'sent' | 'gone' | {path: string; inline?: boolean}>
   reply?: Handler<WithAuth<A, Reply> & {plan?: {path: string; inline?: boolean}}, boolean>
@@ -88,5 +163,4 @@ export interface GitHandlers<A extends GitAuthentication = 'token'> {
   messageId?(trigger: Record<string, unknown>): string
   references?(trigger: Record<string, unknown>): string[]
   message?(row: Record<string, unknown>): Record<string, unknown>
-  noticeTarget?(channel: {thread: string; address: Record<string, string>}): string
 }

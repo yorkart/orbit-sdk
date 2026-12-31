@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { defineConnector, defineGitConnector, encodeBundle, filename, registry } from './index.js';
+import { defineImConnector, defineGitConnector, encodeBundle, filename, registry } from './index.js';
 import { connect } from './bridge.js';
 
 const string = { type: 'string' };
@@ -15,8 +15,8 @@ if (!['build', 'validate', 'registry'].includes(command) || extra.length) {
 
 async function compile(directory) {
   const read = file => readFile(join(directory, file), 'utf8');
-  const { frontend, git, api = 1, type = 'connector', ...manifest } = JSON.parse(await read('plugin.json'));
-  if (api !== 1 || type !== 'connector' || Object.keys(manifest).some(k => !['id', 'name', 'version', 'description', 'origin', 'capabilities', 'permissions'].includes(k)))
+  const { frontend, git, api, type = 'connector', ...manifest } = JSON.parse(await read('plugin.json'));
+  if (api !== 2 || type !== 'connector' || Object.keys(manifest).some(k => !['id', 'name', 'version', 'description', 'origin', 'capabilities', 'permissions'].includes(k)))
     throw Error('Unsupported plugin manifest in ' + directory);
   if (git && (manifest.capabilities || Object.keys(git).some(k => !['noun', 'reviewPath', 'webOrigin', 'replies',
     'artifact', 'layout', 'permissionsHeader', 'features', 'authentication'].includes(k)))) throw Error('Invalid Git metadata');
@@ -25,7 +25,7 @@ async function compile(directory) {
   const handlers = (await read('backend.js')).trim();
   const ui = frontend ? { size: frontend.size, html: '<script>window.orbit=(' + connect.toString() + ')()</script>' + await read(frontend.settings) } : {};
   const options = { ...manifest, ...ui, handlers };
-  const plugin = git ? defineGitConnector({ ...options, ...git, skill: await read('SKILL.md') }) : defineConnector(options);
+  const plugin = git ? defineGitConnector({ ...options, ...git, skill: await read('SKILL.md') }) : defineImConnector(options);
   return [filename(plugin), encodeBundle(plugin)];
 }
 
