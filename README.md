@@ -30,7 +30,7 @@ connections. Older registries, runtimes and grant declarations are unsupported.
 ## IPC
 
 The host loads the default export in a child scoped to one connection and
-installation. The IPC helper dispatch binds a fresh invocation context. Bound file reads and
+installation. The IPC helper dispatch binds a fresh invocation context. Use
 this.signal for cancellation, this.platform for identity and this.root for
 private per-connection files when available. Metadata and UI operations must
 work without credentials or a storage root. A module can outlive an invocation.
