@@ -115,8 +115,8 @@ export type ImAuthentication =
 export interface ImSession { ready:boolean }
 export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: string }> {
   authenticate?: Handler<Auth & {continuation?:unknown; answer?:string}, ImAuthentication>
-  session?: Handler<Auth, ImSession>
-  refresh?: Handler<Auth, ImSession>
+  session?: Handler<Auth & {account: {id:string}}, ImSession>
+  refresh?: Handler<Auth & {account: {id:string}}, ImSession>
   send?: Handler<Auth & {message: Notification; deliveryId:string}, true>
   identity?: Handler<Auth, ImChoice>
   listen?: Handler<Auth & {account:{id:string}}, void>

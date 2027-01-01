@@ -127,7 +127,12 @@ step. It never implies `message.listen`. Store provider state in the private
 worker directory. Use `storage.compareExchange(key, expected, next)` when
 invalidating a context concurrently with refresh. Missing keys compare as null.
 The settings bridge offers `session()`, `testDelivery()` and
-`receipt(testId, received)` for a saved connection.
+`receipt(testId, received)` for a saved connection. Import the
+`SettingsBridge` type from `@yorkart/orbit-sdk/bridge` to type the injected
+`orbit` object. Narrow the save result with `'prompt' in result`. The
+display prompt includes `qr_image` when the host rendered a QR payload.
+Each authentication step runs in a fresh candidate. Keep intermediate
+state in the continuation. Never put credentials in a prompt or public config.
 
 Neither capability grants tools or additional origins. Network calls stay
 on the package origin unless a separate trusted host policy explicitly
