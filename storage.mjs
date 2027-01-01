@@ -1,8 +1,10 @@
+import { isImEvent } from './im-events.mjs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { constants, lstatSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, renameSync, unlinkSync, readdirSync, fstatSync } from 'node:fs';
 
 const valid = key => typeof key === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/u.test(key);
+class InvalidRecord extends Error {}
 const limit = 1024 * 1024;
 // Synchronous bounded operations serialize mutations across calls in the same worker.
 // The host supplies an existing, private UUID directory. Never accept a path from a handler.
@@ -45,7 +47,8 @@ function entry(root, { area, operation, key, value, replacement }) {
     const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const stat = fstatSync(fd);
-      if (stat.size > limit || !stat.isFile() || stat.nlink !== 1) throw Error();
+      if (!stat.isFile() || stat.nlink !== 1) throw Error();
+      if (stat.size > limit) throw new InvalidRecord();
       return JSON.parse(readFileSync(fd, 'utf8'));
     } finally { closeSync(fd); }
   } catch (error) {
@@ -60,23 +63,43 @@ function entry(root, { area, operation, key, value, replacement }) {
 function inbox(root, operation, key, value) {
   return entry(root, { area: 'inbox', operation, key, value });
 }
+const receiptKey = key => typeof key === 'string' && /^[0-9]{13,16}-[0-9]{8}-[0-9a-f-]{36}$/.test(key);
 export function acknowledge(root, key) {
-  if (typeof key !== 'string' || !/^[0-9]{13,16}-[0-9]{8}-[0-9a-f-]{36}$/.test(key)) throw Error('Invalid receipt');
+  if (!receiptKey(key)) throw Error('Invalid receipt');
   inbox(root, 'delete', key);
 }
+function invalid(reason) {
+  return { kind: 'event', value: { type: 'invalid', reason, resource: 'inbox', chat: '', direct: false } };
+}
+
+// Quarantine malformed records in bounded, private slots outside the replay
+// list. Do not interpret a filesystem error or failed admission as bad data.
+function replay(root, receipt) {
+  let value;
+  try { value = inbox(root, 'get', receipt); }
+  catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof InvalidRecord)) throw error;
+  }
+  if (receiptKey(receipt) && value?.type === 'message' && isImEvent(value))
+    return { kind: 'event', receipt, value };
+  const dir = join(root, 'inbox');
+  const slot = receipt.charCodeAt(receipt.length - 1) % 8;
+  renameSync(join(dir, receipt), join(dir, '.invalid-' + slot));
+  return invalid('Quarantined invalid IM inbox record');
+}
+
 export function journal(root, send) {
   let counter = 0;
   return async event => {
     if (event.kind !== 'event') return send(event);
-    if (event.value?.type === 'ready') {
+    if (!isImEvent(event.value)) return send(invalid('Invalid IM event'));
+    if (event.value.type === 'ready') {
       await send(event);
-      for (const receipt of inbox(root, 'list')) {
-        const value = inbox(root, 'get', receipt);
-        if (value) await send({ kind: 'event', receipt, value });
-      }
+      for (const receipt of inbox(root, 'list')) await send(replay(root, receipt));
       return;
     }
-    if (event.value?.type !== 'message') return send(event);
+    if (event.value.type !== 'message') return send(event);
+    if (Buffer.byteLength(JSON.stringify(event.value)) > limit) return send(invalid('IM message exceeds inbox limit'));
     if (inbox(root, 'list').length >= 128) throw Error('Listener backlog full');
     const receipt = Date.now() + '-' + String(counter++ % 100000000).padStart(8, '0') + '-' + randomUUID();
     inbox(root, 'set', receipt, event.value);

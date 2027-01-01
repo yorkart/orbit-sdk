@@ -1,3 +1,5 @@
+import type { ImEvent, ImMessage } from './im-events.mjs'
+export type { ImEvent, ImMessage } from './im-events.mjs'
 import type { Resources } from './resources.mjs'
 export type { Resources, ToolSpec, ToolAsset } from './resources.mjs'
 export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members' | 'auth.connect' | 'session.refresh'
@@ -80,13 +82,13 @@ export interface LocalStorage {
   list(): Promise<string[]>
 }
 export interface Runtime {
-  readonly cache: Pick<LocalStorage, 'get' | 'set' | 'delete'>
+  readonly cache: Pick<LocalStorage, 'get' | 'set'> & { delete(key: string, expected?: unknown): Promise<boolean> }
   readonly storage: LocalStorage
   readonly secrets: LocalStorage
   socket(request: { action: 'open'; url: string } | { action: 'send'; bytes: string }): Promise<void>
   socket(request: { action: 'read'; timeout: number }): Promise<string | null>
   http(request: Request & { response: 'json-status' }): Promise<{ status: number; data: unknown }>
-  http(request: Request & { response: 'bytes' }): Promise<{ bytes: string }>
+  http(request: Request & { response: 'bytes' }): Promise<{ bytes: string } | { status: number; data: unknown }>
   http<T = unknown>(request: Request): Promise<T>
   exec<T = unknown>(request: ProcessRequest): Promise<T>
   tool(request: { args: string[]; input?: string; download?: boolean }): Promise<{ ok: boolean; output: string; diagnostic: string } | { ok: true; bytes: string }>
@@ -111,11 +113,6 @@ export type OutputFrame = { id: number } & (
 /** Opaque IDs. A message, topic or attachment is only unique within its chat. */
 export type ImTarget = { chat: string; target: string; uuid: string }
 export declare const imReadyTimeoutMs: number
-export interface ImMessage {
-  id: string; chat: string; sender: string; direct: boolean; mentioned: boolean
-  thread: string; parent: string; time: number; text: string; root: string; human: boolean; images?:string[]
-}
-export type ImEvent = { type:'ready' } | { type:'message'; message:ImMessage } | { type:'invalid'; reason:string; resource:string; chat:string; direct:boolean }
 export interface Notification {
   title: string; body: string; body_label: string; markdown: boolean; error: boolean
   fields: {label: string; value: string; url: string | null}[]

@@ -12,7 +12,7 @@ import { defineImConnector } from '../index.js';
 
 function runtime(t, root) {
   const runner = fileURLToPath(new URL('../runner.mjs', import.meta.url));
-  const child = spawn(process.execPath, ['--permission', ...['engine','storage','command','socket'].map(file =>
+  const child = spawn(process.execPath, ['--permission', ...['engine','storage','command','socket','im-events'].map(file =>
     '--allow-fs-read=' + fileURLToPath(new URL('../' + file + '.mjs', import.meta.url))),
     ...(root ? ['--allow-fs-read=' + root, '--allow-fs-write=' + root] : []), runner], {
     stdio: ['pipe', 'pipe', 'ignore'], env: {},
@@ -135,14 +135,17 @@ test('connection caches are private to a worker, credential-bound and unavailabl
   assert.equal((await call(a,'one')).result, null);
 });
 
+const message = { id:'one',chat:'room',sender:'user',time:1,text:'hello',direct:false,mentioned:true,
+  human:true,root:'',thread:'',parent:'' };
+
 test('a restarted listener replays a journaled message until the host admits it', async t => {
   const { acknowledge } = await import('../storage.mjs');
   const root = await mkdtemp(join(tmpdir(),'orbit-inbox-'));
   t.after(() => rm(root,{recursive:true,force:true}));
   async function listen(write) {
     const w = runtime(t, root);
-    await w.load('({async listen(write){await this.emit({type:"ready"});if(write)await this.emit({type:"message",message:{id:"one"}})}})');
-    w.call(1,'listen',write,{stream:true,events:true,storage:true,socketDomains:['example.org']});
+    await w.load('({async listen(write){await this.emit({type:"ready"});if(write)await this.emit({type:"message",message:write})}})');
+    w.call(1,'listen',write && message,{stream:true,events:true,storage:true,...(write && {socketDomains:['example.org']})});
     assert.equal((await w.receive()).value.value.type,'ready');
     return w.receive();
   }
@@ -152,4 +155,42 @@ test('a restarted listener replays a journaled message until the host admits it'
   assert.throws(() => acknowledge(root, '../secrets/token'));
   acknowledge(root, first.value.receipt);
   assert.equal((await listen(false)).type,'result');
+});
+
+test('invalid live and corrupt persisted messages cannot block later replay', async t => {
+  const { acknowledge, journal } = await import('../storage.mjs');
+  const { isImMessage } = await import('../im-events.mjs');
+  const { readdir, writeFile } = await import('node:fs/promises');
+  const root = await mkdtemp(join(tmpdir(),'orbit-quarantine-'));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const events = [];
+  const send = journal(root, async frame => events.push(frame));
+  const emit = m => send({kind:'event',value:{type:'message', message:m}});
+  const ready = {kind:'event',value:{type:'ready'}};
+  for (const bad of [{id:''},{time:Infinity},{images:['x','x']},{extra:true},{images:['a'.repeat(513)]},
+    {images:Array.from({length:257},(_,i)=>String(i))}]) {
+    assert.equal(isImMessage({...message,...bad}),false);
+    await emit({...message,...bad});
+    assert.equal(events.pop().value.type,'invalid');
+  }
+  await emit(message);
+  const good = events.pop();
+  const dir = join(root,'inbox');
+  assert.deepEqual(await readdir(dir),[good.receipt]);
+  for (const [i,text] of ['{', 'null', '{"type":"message","message":{}}'].entries())
+    await writeFile(join(dir,'1000000000000-00000000-' + 'a'.repeat(35) + i),text);
+  await send(ready);
+  assert.deepEqual(events.splice(0).map(f=>f.value.type),['ready','invalid','invalid','invalid','message']);
+  await assert.rejects(journal(root, async f=>{ if (f.receipt) throw Error('busy'); })(ready),/busy/);
+  await send(ready);
+  assert.deepEqual(events,[ready,good]);
+  acknowledge(root,good.receipt);
+  assert.equal((await readdir(dir)).filter(name=>name.startsWith('.invalid-')).length,3);
+});
+
+test('late token rejection cannot clear a more recent grant', async t => {
+  const w = runtime(t);
+  await w.load('({async check(){await this.cache.set("token","B");return [await this.cache.delete("token","A"),await this.cache.get("token"),await this.cache.delete("token","B")]}})');
+  w.call(1,'check',{}, {storage:true});
+  assert.deepEqual((await w.receive()).result,[false,'B',true]);
 });

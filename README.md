@@ -204,7 +204,10 @@ Private packages can still request the separate `process:exec` rules.
 * IM requests can specify `response: "json-status"` for `{status,data}`,
   including bounded error details. Sanitize them inside the plugin.
   Only `attachment` may request `response: "bytes"` on a GET. It returns
-  `{bytes}` with up to 4 MiB of binary data encoded as Base64.
+  `{bytes}` with up to 4 MiB of binary data encoded as Base64. For a
+  failed HTTP response or a JSON response, it returns `{status,data}`.
+  The runner reads at most 64 KiB of error JSON. Invalid or oversized
+  diagnostics produce `data: null`. Sanitize errors inside the plugin.
 * A `tool` pins its `binary` basename, numeric `version`, `env` and `targets`.
   Each Node platform-architecture key (for example `linux-x64`) supplies an
   HTTPS `url`, `format` (`tar.gz` or `zip`), archive `sha256` and
@@ -237,12 +240,22 @@ until cancelled. Orbit shares that stream by connection UUID and tracks
 each namespace's delivery separately. Event writes do not receive business
 acknowledgements. Store protocol cursors separately from consumer progress.
 
+Import `isImMessage` and `isImEvent` from `@yorkart/orbit-sdk/im-events`
+in a bundled plugin. Use the same predicates at the host boundary. A message
+has nonempty IDs for the message, chat and sender, a finite timestamp in the
+JavaScript Date range and the fields defined by `ImMessage`. IDs are limited
+to `maxImIdLength` (512) and images to `maxImImages` (256) unique IDs.
+An invalid live message produces an `invalid` event without entering the inbox.
+
 ### Connection storage
 
 Use `this.cache.get/set/delete` for ephemeral provider tokens. A connection
 worker keeps at most 32 entries (32 KiB each). Replacement of the worker or
 credential discards the cache. Apply the provider expiry and bypass cached
-tokens during identity checks. Never expose token values in a result.
+tokens during identity checks. Pass the previously read value as the second
+argument to `cache.delete(key, expected)` to avoid clearing a concurrent
+refresh. The comparison uses the JSON representation. Never expose token
+values in a result.
 
 `this.storage` and `this.secrets` each implement `get`, `set`, `delete` and
 `list` for JSON values. A missing key returns `null`. Keys contain at most
@@ -278,15 +291,24 @@ network I/O or access a file. The runner accepts these stdin frames.
 Stdout frames carry the call ID. A `result` or sanitized `error` terminates
 the call. An `event` carries an increasing `sequence` starting at one and a
 `value`. Calls may interleave. See `CommandFrame` and `OutputFrame`.
-Frames are limited to 8 MiB. For WSS listeners with UUID storage the runner
-journals each normalized message in a private `inbox/` before `emit` returns.
-After `ready` the runner replays outstanding messages. The parent calls
-`acknowledge(root, receipt)` from `@yorkart/orbit-sdk/storage` after admission,
-using the host-selected generation and the receipt supplied by the runner.
-This operation requires no RPC back into the plugin. The inbox holds up to
-128 messages of 1 MiB each. A full inbox fails the stream before provider ACK.
-Provider ACK and admission are separate from business consumption. Validate
-each event, deduplicate by ID and advance each subscriber independently.
+Frames are limited to 8 MiB. Every `listen` stream with UUID storage uses
+the same private `inbox/`, including HTTP listeners. Changing a WSS grant
+does not change replay. The worker validates and persists each message
+before `emit` returns. Await that step before acknowledging the provider.
+The inbox holds 128 messages of up to 1 MiB each. A full inbox fails the
+stream before provider ACK. After `ready`, the runner replays outstanding
+receipts in order. Malformed records move to at most eight private
+`.invalid-*` slots and generate a diagnostic without exposing the payload.
+Storage and admission failures leave valid messages available for retry.
+
+The parent processes frames in order. Record the receipt and the pending
+delivery together for each selected scope, including scopes still preparing.
+Recheck authorization before consumption. On any admission failure stop
+the stream and retain the shared record. After durable handoff, call
+`acknowledge(root, receipt)` from `@yorkart/orbit-sdk/storage` with the
+host-selected generation and runner-supplied receipt. No reverse RPC is
+needed. Consumers deduplicate by stable message identity and acknowledge
+their own deliveries only after business commit.
 
 Ordinary calls have deadlines. Streams use cancellation and heartbeat
 monitoring. A crash fails outstanding calls and the next authorized call can

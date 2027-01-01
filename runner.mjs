@@ -31,7 +31,7 @@ async function invoke(id, { name, input, policy }) {
         cache = new Map();
       }
     }
-    const emit = root && policy?.storage && policy.stream && policy.events && policy.socketDomains && name === 'listen'
+    const emit = root && policy?.storage && policy.stream && policy.events && name === 'listen'
       ? journal(root, forward) : forward;
     const result = await run(program, name, input, { policy, signal, emit, root, cache });
     if (!signal.aborted) await send({ id, type: 'result', result });

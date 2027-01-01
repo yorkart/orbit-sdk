@@ -105,6 +105,8 @@ async function http(options, method, policy, { request = fetch, signal, emit }, 
       await emit({ kind: 'checks', value: decision.checks });
     if (mode === 'json-status' && !policy.git)
       return { status, data: response.ok ? await json(response, 4 * 1024 * 1024) : error };
+    if (mode === 'bytes' && (!response.ok || /application\/(?:[a-z0-9.+-]+\+)?json/i.test(response.headers.get('content-type') ?? '')))
+      return { status, data: response.ok ? await json(response, 65536).catch(() => null) : error };
     if (!response.ok) {
       if (decision.optional) return null;
       if (decision.missing) return { missing: true };
@@ -116,7 +118,6 @@ async function http(options, method, policy, { request = fetch, signal, emit }, 
         permissions: typeof permissions === 'string' && /^[a-z_,;= -]{1,512}$/u.test(permissions) ? permissions : undefined });
     }
     if (mode === 'bytes') {
-      if (/application\/json/i.test(response.headers.get('content-type') ?? '')) throw Error();
       return { bytes: (await readBody(response, 4 * 1024 * 1024)).toString('base64') };
     }
     const data = await json(response, 4 * 1024 * 1024);
@@ -168,7 +169,10 @@ export async function run(program, name, input, runtime) {
       const { key, operation, value: data } = value;
       if (typeof key !== 'string' || key.length > 256) throw Error('Invalid cache key');
       if (operation === 'get') return cache.get(key) ?? null;
-      if (operation === 'delete') return cache.delete(key);
+      if (operation === 'delete') {
+        if (data !== undefined && JSON.stringify(cache.get(key)) !== JSON.stringify(data)) return false;
+        return cache.delete(key);
+      }
       if (operation !== 'set' || (!cache.has(key) && cache.size >= 32) ||
           Buffer.byteLength(JSON.stringify(data)) > 32768) throw Error('Invalid cache operation');
       cache.set(key, data);

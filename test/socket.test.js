@@ -58,3 +58,12 @@ test('binary requests are limited to authorized attachment reads and reject over
   await assert.rejects(run(program,'send',{},runtime), e => e.info.kind === 'denied');
   await assert.rejects(run(program,'attachment',{}, { ...runtime, request: async () => new Response(Buffer.alloc(4194305)) }));
 });
+
+test('attachment failures expose bounded JSON to the handler, never as image bytes', async () => {
+  const program = compile('({attachment(){return this.http({path:"/file",response:"bytes"})}})');
+  const call = request=>run(program,'attachment',{}, {signal:new AbortController().signal,policy:{origin:'https://api.example.org'},request});
+  for (const status of [200,401]) {
+    assert.deepEqual(await call(async()=>Response.json({code:42},{status})),{status,data:{code:42}});
+    assert.deepEqual(await call(async()=>Response.json('x'.repeat(65536),{status})),{status,data:null});
+  }
+});

@@ -15,6 +15,7 @@
     "./registry.schema.json": "./registry.schema.json",
     "./lifecycle": "./lifecycle.mjs",
     "./resources": "./resources.mjs",
+    "./im-events": "./im-events.mjs",
     "./storage": "./storage.mjs",
     "./runner": "./runner.mjs"
   },
@@ -34,6 +35,8 @@
     "runner.mjs",
     "engine.mjs",
     "socket.mjs",
+    "im-events.mjs",
+    "im-events.d.mts",
     "storage.mjs",
     "storage.d.mts",
     "command.mjs",
