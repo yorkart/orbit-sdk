@@ -1,3 +1,4 @@
+import { validResources } from './resources.mjs';
 import { createHash } from 'node:crypto';
 import { Script } from 'node:vm';
 import { unzipSync, zipSync } from 'fflate';
@@ -31,6 +32,7 @@ export function validateExecution(permissions, authentication) {
 
 export function encodeBundle({ handlers, frontend, git, ...metadata }) {
   if (metadata.api !== 2) throw Error('Plugin API v2 required');
+  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git) throw Error('Invalid connector resources');
   validateExecution(metadata.permissions, git?.authentication);
   // Compile the expression for diagnostics without evaluating plugin code.
   new Script('(\n' + handlers + '\n)', { filename: 'backend.js' });
@@ -62,6 +64,7 @@ export function decodeBundle(bytes) {
   };
   const { runtime, frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
   if (runtime !== 'worker') throw Error('Unsupported plugin runtime');
+  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git) throw Error('Invalid connector resources');
   validateExecution(metadata.permissions, git?.authentication);
   if (metadata.api !== 2 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
     || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(metadata.version) || 'handlers' in metadata

@@ -1,3 +1,5 @@
+import type { Resources } from './resources.mjs'
+export type { Resources, ToolSpec, ToolAsset } from './resources.mjs'
 export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members' | 'auth.connect' | 'session.refresh'
 export type Capability = ImCapability | 'git.listen' | 'git.reply'
 export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
@@ -5,6 +7,7 @@ export interface ProcessRequest { kind: 'process:exec'; command: string; args: s
 export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][]; description?: string }
 export interface ConnectorOptions {
   api?: 2
+  resources?: Resources
   permissions?: ProcessPermission[]
   id: string
   name: string
@@ -40,7 +43,7 @@ export interface Connector extends Omit<ConnectorOptions, 'html' | 'size'> {
 }
 export declare function defineConnector(options: ConnectorOptions): Connector
 export declare function defineGitConnector(options: GitOptions): Connector
-export interface RegistryEntry extends Omit<Connector, 'handlers' | 'frontend' | 'git' | 'permissions'> {
+export interface RegistryEntry extends Omit<Connector, 'handlers' | 'frontend' | 'git' | 'permissions' | 'resources'> {
   webOrigin?: string
   distribution: { url: string; sha256: string; size: number }
 }
@@ -72,6 +75,8 @@ export interface Runtime {
   readonly secrets: LocalStorage
   http<T = unknown>(request: Request): Promise<T>
   exec<T = unknown>(request: ProcessRequest): Promise<T>
+  tool(request: { args: string[]; input?: string; download?: boolean }): Promise<{ ok: boolean; output: string; diagnostic: string } | { ok: true; bytes: string }>
+  watch(request: { args: string[]; ready: string }): Promise<{ ready: true } | { event: unknown }>
   publish(batch: Publish): Promise<void>
   emit(event: ImEvent): Promise<void>
   delay(ms: number): Promise<void>

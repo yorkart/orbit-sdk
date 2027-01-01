@@ -1,3 +1,4 @@
+import { validResources } from './resources.mjs';
 import contract from './im.json' with { type: 'json' };
 import { validateExecution } from './bundle.js';
 export { encodeBundle, decodeBundle, registry, filename } from './bundle.js';
@@ -5,7 +6,7 @@ export { encodeBundle, decodeBundle, registry, filename } from './bundle.js';
 const reserved = new Set(['im', 'tasks', 'automation', 'orbit', 'repository', 'git', 'constructor',
   'settings', 'ticket', 'trigger', 'thread', 'skill', 'prompts', 'runtime', 'evaluation', 'namespaces', 'config', 'platforms', 'catalog']);
 
-export function defineConnector({ api = 2, id, name, version, description, origin, capabilities, handlers, html, permissions, size = 'medium', git }) {
+export function defineConnector({ api = 2, id, name, version, description, origin, capabilities, handlers, html, permissions, resources, size = 'medium', git }) {
   if (api !== 2) throw Error('Plugin API v2 required');
   if (reserved.has(id) || typeof id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(id) || typeof name !== 'string' || !name.trim() || name.length > 80 || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(version)
     || description !== undefined && (typeof description !== 'string' || !description.trim() || description.length > 512))
@@ -19,9 +20,10 @@ export function defineConnector({ api = 2, id, name, version, description, origi
   if (!git && !html) throw Error('Missing settings HTML');
   if (html && (!['small','medium','large','fullscreen'].includes(size) || html.length > 256 * 1024)) throw Error('Invalid settings HTML');
   if (typeof handlers !== 'string' || !handlers.trim() || handlers.length > 128 * 1024) throw Error('Invalid backend');
+  if (!validResources(resources, origin) || resources && git) throw Error('Invalid connector resources');
   validateExecution(permissions, git?.authentication);
   const plugin = { api: 2, type: 'connector', id, name, version, ...(description && { description }), origin, capabilities, handlers,
-    ...(permissions && { permissions }), ...(html ? { frontend: { html, size } } : {}), ...(git ? { git } : {}) };
+    ...(resources && { resources }), ...(permissions && { permissions }), ...(html ? { frontend: { html, size } } : {}), ...(git ? { git } : {}) };
   return plugin;
 }
 

@@ -138,6 +138,35 @@ Neither capability grants tools or additional origins. Network calls stay
 on the package origin unless a separate trusted host policy explicitly
 authorizes HTTPS subdomains. Keep Git and IM in separate packages.
 
+### Package resources
+
+Official IM packages may include a `resources` object in `plugin.json`.
+The manifest and both implementation files are covered by the archive digest.
+The metadata-only registry cannot grant access. Hosts must check the publisher,
+archive, manifest and explicit user approval for that exact package before
+provisioning anything. Never accept resources supplied by a UI or a handler.
+Private packages can still request the separate `process:exec` rules.
+
+* Declare `domains` and `headers` together for HTTPS subdomains of a declared
+  parent of the origin and a restricted list of additional request headers.
+* A `tool` pins its `binary` basename, numeric `version`, `env` and `targets`.
+  Each Node platform-architecture key (for example `linux-x64`) supplies an
+  HTTPS `url`, `format` (`tar.gz` or `zip`), archive `sha256` and
+  `binarySha256`. The executable is a top-level member with an extra `.exe`
+  on Windows. Use tool-specific `PREFIX_CLI_*` variables with `$profile`,
+  `$data`, `1` or `0`. Never include credentials or installation scripts.
+* `this.tool({args, input?, download?})` runs that executable.
+  `this.watch({args, ready})` reads one readiness or event record per call
+  during streaming. Handlers cannot choose the executable or environment.
+
+The host-side SDK module `@yorkart/orbit-sdk/resources` exports
+`validResources` and `provisionTool`. Serialize provisioning per plugin
+in a private directory before activating an upgrade. The SDK checks bounded
+downloads and individual executable bytes, rechecks cached files on change
+and publishes by atomic rename. Keep credentials and mutable data in the
+individual connection's generation. Updating the recipe requires publishing
+a new plugin version and reviewing its permissions again.
+
 Treat IDs as opaque strings. A chat is unique within a connection. Message
 and topic IDs are unique within their chat and may repeat in other chats.
 Use the same IDs and millisecond timestamps in live events and history.
