@@ -7,6 +7,9 @@ interface Manifest {
   git?: {
     webOrigin?: string
     reviewPath: string
+    issuePath?: string
+    preserveCase?: boolean
+    tokenHeader?: string
     authentication?: 'plugin' | 'token'
     artifact?: string
     layout?: 'owner' | 'nested'

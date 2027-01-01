@@ -306,6 +306,22 @@ resource approvals and connection permissions still apply.
 Stop old operations at publication. Retain per-connection data and per-consumer
 acknowledgements. Discard incompatible page continuations when a version changes.
 
+## Git workbench
+
+Set `git.workbench` to true to declare `git.read`. Implement all five operations in
+`GitWorkbench`. The host sends a normalized repository, verified identity and
+connection-scoped authentication. It retains local paths, remote credentials
+and branch discovery. `listPullRequests` lists the current user's reviews,
+`pullRequest` supplies checks and discussions, and `pullRequestDiff` verifies the
+requested file against the review and reads the pinned revisions. Use
+`this.decodeFile` for bounded base64 file content. `repositoryInfo` returns
+the project avatar and `commitLinks` resolves a full commit ID.
+
+Declare `issuePath` with the issues feature. Its path is independent of
+`reviewPath`. Use `preserveCase` for case-sensitive repository identities.
+Changes to resource paths, normalization and token headers require a new ID.
+Removing workbench access is an incompatible upgrade.
+
 ## Git connector
 
 The CLI calls `defineGitConnector` for a manifest like this one.
@@ -325,7 +341,7 @@ Orbit handles the global connection dialog, repository selection, matching, auth
 - Implement identity, verify, facts, pollIntake and pollPull. Return a stable account ID and login. Verify returns true or an access report for each repository.
 - Return an event array or stream batches with `await this.publish({publish: events, next: page})` and return any remaining events. Use stable native IDs and timestamps. Ignore the configured account. For pollPull, resume a partial follow with the supplied continuation.
 - In pollIntake, use `await this.publish({publish: events, checkpoint: cursor})` after each completed unit of work. A checkpoint is an opaque nonempty string of at most 1024 characters identifying the next unread item in the current repository window. Orbit may stop at any checkpoint and resume with the same since and until plus the saved continuation. Include nested pagination state when applicable. Return the remaining event array only when the whole window is complete. Keep the cursor free of credentials. Increment the plugin version when changing cursor formats.
-- Set response to page to receive `{data, next}` with X-Next-Page, optional to receive null for 404 and 410, or checks to handle restricted CI access. Set permissionsHeader for a provider's endpoint permissions header. Rate limits remain retryable.
+- Implement the pure `decodeHttp` hook to interpret service-specific pagination, permissions, optional resources and unavailable checks. It receives bounded HTTP metadata inside the worker. The transport enforces the origin, redirects, write restrictions and timeouts. A Git plugin may declare a dedicated `tokenHeader` ending in `-token`.
 - Enable git.replies and implement reply to send comments. Supply address on events and use the provided marker for deduplication. POST is available only inside reply. The preflight feature adds prepareReply for read-only deduplication before the account and repository are rechecked. Return sent, gone or a plan with path and optional inline status. The plan is passed to reply.
 - Optional features include issues, checks, inline-reply and markdown-mentions. The context feature adds read and five metadata handlers listed in GitHandlers. Metadata handlers cannot request I/O.
 

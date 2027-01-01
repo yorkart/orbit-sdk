@@ -14,7 +14,7 @@ export function defineConnector({ api = 2, id, name, version, description, origi
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.origin !== origin || origin.length > 256) throw Error('Declare one HTTPS origin');
   if (!Array.isArray(capabilities) || !capabilities.length || new Set(capabilities).size !== capabilities.length ||
-    (git ? !capabilities.includes('git.listen') || capabilities.some(c => !['git.listen','git.reply'].includes(c))
+    (git ? !capabilities.includes('git.listen') || capabilities.some(c => !['git.listen','git.reply','git.read'].includes(c))
       : !validImCapabilities(capabilities)))
     throw Error('Invalid capabilities');
   if (!git && !html) throw Error('Missing settings HTML');
@@ -28,7 +28,7 @@ export function defineConnector({ api = 2, id, name, version, description, origi
 }
 
 // Runtime provides repository normalization, subscriptions, cursors and token settings.
-export function defineGitConnector({ noun = 'PR', reviewPath = 'pull', skill, webOrigin, replies = false, authentication, artifact, layout, permissionsHeader, features = [], ...options }) {
+export function defineGitConnector({ noun = 'PR', reviewPath = 'pull', skill, webOrigin, replies = false, authentication, artifact, layout, issuePath, preserveCase, tokenHeader, workbench = false, features = [], ...options }) {
   if (typeof options.handlers !== 'string' || !options.handlers.trim()) throw Error('Missing Git backend');
   if (typeof replies !== 'boolean' || !['PR', 'MR'].includes(noun) || !skill?.trim() || skill.length > 32000 || reviewPath.length > 80 || !/^[a-zA-Z0-9_-]+(\/[a-zA-Z0-9_-]+)*$/.test(reviewPath)) throw Error('Missing skill or invalid review path');
   if (webOrigin && (webOrigin.length > 256 || new URL(webOrigin).origin !== webOrigin || !webOrigin.startsWith('https://'))) throw Error('Invalid review origin');
@@ -37,12 +37,16 @@ export function defineGitConnector({ noun = 'PR', reviewPath = 'pull', skill, we
   if (!Array.isArray(features) || features.some(key => !['issues', 'checks', 'inline-reply', 'context', 'preflight', 'markdown-mentions', 'separate-discussions'].includes(key))
     || new Set(features).size !== features.length || !replies && features.some(key => ['inline-reply', 'preflight'].includes(key)))
     throw Error('Invalid Git features');
-  if (permissionsHeader && !/^x-[a-z0-9-]{1,80}$/.test(permissionsHeader)) throw Error('Invalid permissions header');
+  if (typeof workbench !== 'boolean' || preserveCase !== undefined && typeof preserveCase !== 'boolean') throw Error('Invalid Git options');
+  if (tokenHeader !== undefined && !/^[a-z][a-z0-9-]{0,62}-token$/.test(tokenHeader)) throw Error('Invalid token header');
+  if (features.includes('issues') !== !!issuePath || issuePath !== undefined &&
+    (typeof issuePath !== 'string' || issuePath === reviewPath || issuePath.length > 80 || !/^[a-zA-Z0-9_-]+(\/[a-zA-Z0-9_-]+)*$/.test(issuePath)))
+    throw Error('Invalid issue path');
   const platform = { id: options.id, webOrigin: webOrigin || options.origin };
   const handlers = 'Object.assign({platform:' + JSON.stringify(platform) + '}, (\n' + options.handlers + '\n))';
-  return defineConnector({ ...options, handlers, capabilities: ['git.listen', ...(replies ? ['git.reply'] : [])],
+  return defineConnector({ ...options, handlers, capabilities: ['git.listen', ...(workbench ? ['git.read'] : []), ...(replies ? ['git.reply'] : [])],
     git: { noun, reviewPath, skill, ...(authentication !== undefined && { authentication }), ...(webOrigin ? { webOrigin } : {}),
-      ...(permissionsHeader && { permissionsHeader }), ...(artifact && { artifact }), ...(layout && { layout }), ...(features.length && { features }) } });
+      ...(tokenHeader && { tokenHeader }), ...(issuePath && { issuePath }), ...(preserveCase && { preserveCase }), ...(artifact && { artifact }), ...(layout && { layout }), ...(features.length && { features }) } });
 }
 
 export function defineImConnector(options) {

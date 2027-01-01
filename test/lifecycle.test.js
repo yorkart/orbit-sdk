@@ -19,7 +19,7 @@ test('versioned contracts reject replacements and rollback and exclude executabl
 });
 test('Git URLs, access mode, layout, review type and advertised features survive upgrades', () => {
   for (const change of [{ webOrigin: 'https://other.org' }, { reviewPath: 'new' }, { authentication: 'plugin' },
-    { layout: 'owner' }, { artifact: 'another' }, { noun: 'PR' }, { features: [] }])
+    { issuePath: '-/issues' }, { preserveCase: true }, { tokenHeader:'auth-token' }, { layout: 'owner' }, { artifact: 'another' }, { noun: 'PR' }, { features: [] }])
     assert.equal(issue({ git: { ...base.git, ...change } }), 'git');
   assert.equal(issue({ git: { ...base.git, authentication: 'token', features: ['checks', 'issues'] } }), undefined);
 });

@@ -19,7 +19,7 @@ async function compile(directory) {
   if (api !== 2 || type !== 'connector' || Object.keys(manifest).some(k => !['id', 'name', 'version', 'description', 'origin', 'capabilities', 'permissions', 'resources'].includes(k)))
     throw Error('Unsupported plugin manifest in ' + directory);
   if (git && (manifest.capabilities || Object.keys(git).some(k => !['noun', 'reviewPath', 'webOrigin', 'replies',
-    'artifact', 'layout', 'permissionsHeader', 'features', 'authentication'].includes(k)))) throw Error('Invalid Git metadata');
+    'artifact', 'layout', 'issuePath', 'preserveCase', 'workbench', 'tokenHeader', 'features', 'authentication'].includes(k)))) throw Error('Invalid Git metadata');
   if (frontend && Object.keys(frontend).some(k => !['settings', 'size'].includes(k))) throw Error('Invalid frontend metadata');
   if (frontend && !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.html$/.test(frontend.settings)) throw Error('Invalid settings path');
   const handlers = (await read('backend.js')).trim();

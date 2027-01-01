@@ -1,7 +1,7 @@
 import type { Resources } from './resources.mjs'
 export type { Resources, ToolSpec, ToolAsset } from './resources.mjs'
 export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members' | 'auth.connect' | 'session.refresh'
-export type Capability = ImCapability | 'git.listen' | 'git.reply'
+export type Capability = ImCapability | 'git.listen' | 'git.reply' | 'git.read'
 export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
 /** One argv pattern per grant. Only a final '*' matches a variable suffix. */
 export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][]; description?: string }
@@ -23,7 +23,9 @@ export type GitFeature = 'issues' | 'checks' | 'inline-reply' | 'context' | 'pre
 export type GitAuthentication = 'token' | 'plugin'
 export interface GitMetadata {
   authentication?: GitAuthentication
-  permissionsHeader?: string
+  tokenHeader?: string
+  issuePath?: string
+  preserveCase?: boolean
   artifact?: string
   layout?: 'owner' | 'nested'
   features?: GitFeature[]
@@ -31,6 +33,7 @@ export interface GitMetadata {
 export interface GitOptions extends Omit<ConnectorOptions, 'capabilities'>, GitMetadata {
   skill: string
   replies?: boolean
+  workbench?: boolean
   noun?: 'PR' | 'MR'
   reviewPath?: string
   webOrigin?: string
@@ -59,8 +62,8 @@ export interface Request {
   origin?: string
   method?: 'GET' | 'POST'
   headers?: Record<string, string>
-  response?: 'page' | 'optional' | 'checks'
-  probe?: 'repository' | 'Issues' | 'Issue comments' | 'PR review comments' | 'CI checks' | 'branches'
+  response?: string
+  probe?: string
   body?: unknown
 }
 export interface LocalStorage {
@@ -81,6 +84,7 @@ export interface Runtime {
   emit(event: ImEvent): Promise<void>
   delay(ms: number): Promise<void>
   nonce(): Promise<string>
+  decodeFile(base64: string): Promise<{text:string|null; binary:boolean; truncated:boolean}>
 }
 export type Handler<T, R> = (this: Runtime, input: T) => R | Promise<R>
 export type CommandFrame =
@@ -158,7 +162,47 @@ export interface Reply {
 }
 export interface Window { token: string; identity: Account; repository: string; since: string; until: string; continuation?: string; access: Access; bots: string[] }
 type WithAuth<A extends GitAuthentication, T> = A extends 'plugin' ? Omit<T, 'token'> : T
-export interface GitHandlers<A extends GitAuthentication = 'token'> {
+export interface GitHttpResponse {
+  status: number; method: 'GET' | 'POST'; headers: Record<string,string>; message: string
+  response?: string; verifying: boolean
+}
+export interface GitHttpDecision {
+  next?: string | null; checks?: 'verified' | 'unavailable'; permissions?: string
+  forbidden?: boolean; gone?: boolean; missing?: boolean; optional?: boolean
+}
+export interface ReviewUser { id: string; username: string; display_name: string }
+export interface ReviewSummary {
+  number: number; status: 'open' | 'merged' | 'closed'; draft: boolean; title: string
+  source_branch: string; target_branch: string; url: string | null; created_at: string; updated_at: string
+}
+export interface ReviewThread {
+  id: string; path: string | null; line: number | null; status: string; author: string; body: string; updated_at: string | null
+  comments: Array<{id:string; author:string; body:string; created_at:string; updated_at:string}>
+}
+export interface ReviewDetail extends ReviewSummary {
+  description: string; changes_count: number; commits_count: number; review_status: string
+  check_summary_status: string; mergeable: boolean | null; reviewers: ReviewUser[]
+  checks: Array<{id:string; name:string; status:string; conclusion:string; details_url:string|null; description:string;
+    text:string; required:boolean; started_at:string|null; completed_at:string|null}>
+  unresolved_threads: ReviewThread[]; threads: ReviewThread[]; author: ReviewUser | null; labels: string[]
+  files: Array<{path:string;change_type:string;additions:number|null;deletions:number|null}>
+  merge_checks: Array<{name:string; passed:boolean|null; reason:string}>
+  warnings:string[]; diverged_commits_count:number; milestone:string|null
+}
+export interface ReviewDiff {
+  number:number; path:string; original_path:string|null; original:string|null; modified:string|null
+  patch:string|null; binary:boolean; truncated:boolean
+}
+type RepositoryInput<A extends GitAuthentication> = WithAuth<A, {token:string; repository:string; identity:Account}>
+export interface GitWorkbench<A extends GitAuthentication = 'token'> {
+  listPullRequests: Handler<RepositoryInput<A> & {state:'open'|'all'}, {current_user:ReviewUser;pull_requests:ReviewSummary[]}>
+  pullRequest: Handler<RepositoryInput<A> & {number:number}, ReviewDetail>
+  pullRequestDiff: Handler<RepositoryInput<A> & {number:number;path:string;patch_only:boolean}, ReviewDiff>
+  repositoryInfo: Handler<RepositoryInput<A>, {avatar_url:string|null}>
+  commitLinks: Handler<RepositoryInput<A> & {commit:string}, {remote_url:string;commit_url:string}>
+}
+export interface GitHandlers<A extends GitAuthentication = 'token'> extends Partial<GitWorkbench<A>> {
+  decodeHttp?(response: GitHttpResponse): GitHttpDecision
   identity: Handler<WithAuth<A, {token: string}>, Account>
   verify: Handler<WithAuth<A, {token: string; repository: string; continuation?:unknown}>, boolean | Access | {continuation:unknown}>
   pollIntake: Handler<WithAuth<A, Window> & {tracked: string[]}, GitEvent[]>
