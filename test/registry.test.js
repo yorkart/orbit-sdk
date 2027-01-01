@@ -4,6 +4,25 @@ import assert from 'node:assert/strict';
 import { defineConnector, defineGitConnector, encodeBundle, decodeBundle, registry } from '../index.js';
 
 const options = { id: 'test', name: 'Test', version: '1.0.0', origin: 'https://git.example.org', handlers: '{}', skill: 'Use git' };
+test('catalog metadata rejects remote, active, oversized and malformed content at every boundary', () => {
+  const icon = { size: 24, paths: [{ fill: '#7853ff', d: 'M2 2h20v20Z' }] };
+  const git = defineGitConnector({ ...options, icon, description: 'Code review', descriptionI18n: { 'zh-CN': '代码审查' } });
+  const files = unzipSync(encodeBundle(git));
+  const manifest = JSON.parse(Buffer.from(files['manifest.json']));
+  for (const change of [
+    { description: ' ' }, { descriptionI18n: { 'bad/key': 'No' } }, { descriptionI18n: { en: 'a'.repeat(513) } },
+    { icon: 'https://example.org/a.svg' }, { icon: { ...icon, size: 0 } }, { icon: { ...icon, paths: [] } },
+    { icon: { ...icon, paths: Array(7).fill(icon.paths[0]) } },
+    ...[{ fill: 'url(#link)' }, { onload: 'bad' }, { d: '<svg/>' }, { d: 'M' + '0'.repeat(2048) }]
+      .map(attrs => ({ icon: { ...icon, paths: [{ ...icon.paths[0], ...attrs }] } })),
+  ]) {
+    assert.throws(() => defineGitConnector({ ...options, ...change }), /icon|description/);
+    assert.throws(() => encodeBundle({ ...git, ...change }), /icon|description/);
+    const bytes = zipSync({ ...files, 'manifest.json': Buffer.from(JSON.stringify({ ...manifest, ...change })) });
+    assert.throws(() => registry([bytes], { name: 'Test', version: '1' }), /icon|description/);
+  }
+});
+
 test('git connector defaults and deterministic package integrity', () => {
   const git = defineGitConnector(options);
   assert.deepEqual(git.capabilities, ['git.listen']);
