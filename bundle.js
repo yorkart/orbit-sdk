@@ -1,6 +1,4 @@
-import { validResources } from './resources.mjs';
 import { createHash } from 'node:crypto';
-import { Script } from 'node:vm';
 import { unzipSync, zipSync } from 'fflate';
 
 export const filename = ({ id, version }) => id + '-' + version + '.orbit';
@@ -27,38 +25,18 @@ export function displayMetadata({ description, descriptionI18n, icon }) {
   return { ...(description && { description }), ...(descriptionI18n && { descriptionI18n }), ...(icon && { icon }) };
 }
 
-const interpreter = /^(?:(?:ba|da|k|z|tc|c|a)?sh|fish|busybox|env|xargs|sudo|su|doas|osascript|cmd|powershell|pwsh|node(?:js)?|deno|bun|python[\d.]*|perl|ruby|php|lua|tclsh|npx|npm|yarn|pnpm|awk|gawk|make|exec)(?:\.exe)?$/iu;
-
-export function validateExecution(permissions, authentication) {
-  if (authentication !== undefined && !['plugin', 'token'].includes(authentication)) throw Error('Invalid Git authentication');
-  if (permissions === undefined) return;
-  if (!Array.isArray(permissions) || permissions.length > 32) throw Error('Invalid permissions');
-  const seen = new Set();
-  for (const item of permissions) {
-    if (item?.kind !== 'process:exec' || Object.keys(item).some(k => !['kind', 'command', 'args', 'description'].includes(k))
-      || item.description !== undefined && (typeof item.description !== 'string' || !item.description.trim() || [...item.description].length > 512)
-      || typeof item.command !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$/.test(item.command)
-      || interpreter.test(item.command) || !Array.isArray(item.args) || !item.args.length || item.args.length > 64) throw Error('Invalid process permission');
-    for (const rule of item.args) {
-      if (!Array.isArray(rule) || rule.length > 128 || rule.some((v, i) => typeof v !== 'string'
-        || !v.isWellFormed() || v.includes('\0') || v.length > 8192 || v === '*' && i !== rule.length - 1))
-        throw Error('Invalid process arguments');
-      const key = JSON.stringify([item.command, rule]);
-      if (seen.has(key)) throw Error('Duplicate process rule');
-      seen.add(key);
-    }
-  }
+function validateMetadata(metadata, git) {
+  displayMetadata(metadata);
+  if (Object.keys(metadata).some(key => !['api','type','id','name','version','origin','icon','description','descriptionI18n','capabilities'].includes(key)) ||
+      git && Object.keys(git).some(key => !['webOrigin','reviewPath','noun','skill','issuePath','authentication','artifact','preserveCase','layout','features'].includes(key)))
+    throw Error('Unsupported manifest fields');
+  if (git?.authentication !== undefined && !['plugin','token'].includes(git.authentication)) throw Error('Invalid Git authentication');
 }
 
 export function encodeBundle({ handlers, frontend, git, ...metadata }) {
-  if (metadata.api !== 2) throw Error('Plugin API v2 required');
-  displayMetadata(metadata);
-  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git ||
-      metadata.resources?.socketDomains && !metadata.capabilities?.includes('message.listen')) throw Error('Invalid connector resources');
-  validateExecution(metadata.permissions, git?.authentication);
-  // Compile the expression for diagnostics without evaluating plugin code.
-  new Script('(\n' + handlers + '\n)', { filename: 'backend.js' });
-  const manifest = { ...metadata, runtime: 'worker', ...(frontend && { frontend: { size: frontend.size } }),
+  if (metadata.api !== 3) throw Error('Plugin API v3 required');
+  validateMetadata(metadata, git);
+  const manifest = { ...metadata, runtime: 'node', ...(frontend && { frontend: { size: frontend.size } }),
     ...(git && { git: { ...git, skill: undefined } }) };
   const files = {
     'manifest.json': Buffer.from(JSON.stringify(manifest)),
@@ -85,12 +63,9 @@ export function decodeBundle(bytes) {
     return new TextDecoder('utf-8', { fatal: true }).decode(file);
   };
   const { runtime, frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
-  if (runtime !== 'worker') throw Error('Unsupported plugin runtime');
-  displayMetadata(metadata);
-  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git ||
-      metadata.resources?.socketDomains && !metadata.capabilities?.includes('message.listen')) throw Error('Invalid connector resources');
-  validateExecution(metadata.permissions, git?.authentication);
-  if (metadata.api !== 2 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
+  if (runtime !== 'node') throw Error('Unsupported plugin runtime');
+  validateMetadata(metadata, git);
+  if (metadata.api !== 3 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
     || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(metadata.version) || 'handlers' in metadata
     || sizes.size !== 2 + Number(!!git) + Number(!!frontend) || frontend && 'html' in frontend || git && 'skill' in git) throw Error('Invalid manifest');
   return { ...metadata, handlers: read('backend.js'),
@@ -114,5 +89,5 @@ export function registry(bundles, { name, version, baseUrl }) {
     return { api, type, id, name, version, ...displayMetadata(plugin), origin,
       ...(git?.webOrigin && { webOrigin: git.webOrigin }), capabilities, distribution: { url, size: bytes.length, sha256 } };
   });
-  return { schemaVersion: 2, name, version, plugins };
+  return { schemaVersion: 3, name, version, plugins };
 }

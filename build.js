@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { defineImConnector, defineGitConnector, encodeBundle, filename, registry } from './index.js';
-import { compileBackend } from './compiler.mjs';
+import { execFileSync } from 'node:child_process';
 import { connect } from './bridge.js';
 
 const string = { type: 'string' };
@@ -17,13 +17,14 @@ if (!['build', 'validate', 'registry'].includes(command) || extra.length) {
 async function compile(directory) {
   const read = file => readFile(join(directory, file), 'utf8');
   const { frontend, git, api, type = 'connector', ...manifest } = JSON.parse(await read('plugin.json'));
-  if (api !== 2 || type !== 'connector' || Object.keys(manifest).some(k => !['id', 'name', 'version', 'description', 'descriptionI18n', 'icon', 'origin', 'capabilities', 'permissions', 'resources'].includes(k)))
+  if (api !== 3 || type !== 'connector' || Object.keys(manifest).some(k => !['id', 'name', 'version', 'description', 'descriptionI18n', 'icon', 'origin', 'capabilities'].includes(k)))
     throw Error('Unsupported plugin manifest in ' + directory);
   if (git && (manifest.capabilities || Object.keys(git).some(k => !['noun', 'reviewPath', 'webOrigin', 'replies',
-    'artifact', 'layout', 'issuePath', 'preserveCase', 'workbench', 'tokenHeader', 'features', 'authentication'].includes(k)))) throw Error('Invalid Git metadata');
+    'artifact', 'layout', 'issuePath', 'preserveCase', 'workbench', 'features', 'authentication'].includes(k)))) throw Error('Invalid Git metadata');
   if (frontend && Object.keys(frontend).some(k => !['settings', 'size'].includes(k))) throw Error('Invalid frontend metadata');
   if (frontend && !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.html$/.test(frontend.settings)) throw Error('Invalid settings path');
-  const handlers = await compileBackend(directory);
+  const handlers = await read('backend.js');
+  execFileSync(process.execPath, ['--check', '--input-type=module'], { input: handlers, stdio: ['pipe', 'ignore', 'pipe'] });
   const ui = frontend ? { size: frontend.size, html: '<script>window.orbit=(' + connect.toString() + ')()</script>' + await read(frontend.settings) } : {};
   const options = { ...manifest, ...ui, handlers };
   const plugin = git ? defineGitConnector({ ...options, ...git, skill: await read('SKILL.md') }) : defineImConnector(options);

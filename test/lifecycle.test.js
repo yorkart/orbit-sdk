@@ -19,15 +19,14 @@ test('versioned contracts reject replacements and rollback and exclude executabl
 });
 test('Git URLs, access mode, layout, review type and advertised features survive upgrades', () => {
   for (const change of [{ webOrigin: 'https://other.org' }, { reviewPath: 'new' }, { authentication: 'plugin' },
-    { issuePath: '-/issues' }, { preserveCase: true }, { tokenHeader:'auth-token' }, { layout: 'owner' }, { artifact: 'another' }, { noun: 'PR' }, { features: [] }])
+    { issuePath: '-/issues' }, { preserveCase: true }, { layout: 'owner' }, { artifact: 'another' }, { noun: 'PR' }, { features: [] }])
     assert.equal(issue({ git: { ...base.git, ...change } }), 'git');
   assert.equal(issue({ git: { ...base.git, authentication: 'token', features: ['checks', 'issues'] } }), undefined);
 });
-test('IM contracts preserve existing operations and never persist a tool recipe', () => {
-  const im = { ...base, git: undefined, capabilities: ['message.send'], resources: { tool: {} } };
+test('IM contracts preserve existing operations', () => {
+  const im = { ...base, git: undefined, capabilities: ['message.send'] };
   const before = installationContract(im, '1'.repeat(64));
-  assert.equal(before.resources, true);
   const after = installationContract({ ...im, version: '2.0.0' }, '2'.repeat(64));
-  assert.equal(upgradeIssue(before, { ...after, resources: false }), undefined);
+  assert.equal(upgradeIssue(before, after), undefined);
   assert.equal(upgradeIssue(before, { ...after, capabilities: ['message.listen'] }), 'capabilities');
 });

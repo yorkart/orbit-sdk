@@ -1,6 +1,6 @@
 {
   "name": "@yorkart/orbit-sdk",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "license": "UNLICENSED",
   "engines": {
@@ -14,39 +14,29 @@
     "./bridge": "./bridge.js",
     "./registry.schema.json": "./registry.schema.json",
     "./lifecycle": "./lifecycle.mjs",
-    "./resources": "./resources.mjs",
     "./im-events": "./im-events.mjs",
-    "./storage": "./storage.mjs",
-    "./runner": "./runner.mjs"
+    "./ipc": "./ipc.js"
   },
   "files": [
     "index.js",
     "bridge.js",
     "bridge.d.ts",
     "build.js",
-    "compiler.mjs",
     "index.d.ts",
     "bundle.js",
     "registry.schema.json",
     "lifecycle.mjs",
     "lifecycle.d.mts",
-    "resources.mjs",
-    "resources.d.mts",
-    "runner.mjs",
-    "engine.mjs",
-    "socket.mjs",
     "im-events.mjs",
     "im-events.d.mts",
-    "storage.mjs",
-    "storage.d.mts",
-    "command.mjs",
-    "im.json"
+    "im.json",
+    "ipc.js",
+    "ipc.d.ts"
   ],
   "scripts": {
     "test": "node --test"
   },
   "dependencies": {
-    "esbuild": "0.25.12",
     "fflate": "0.8.4"
   }
 }
