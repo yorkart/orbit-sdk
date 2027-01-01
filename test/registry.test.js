@@ -42,7 +42,17 @@ test('Git handlers receive the selected platform ID and web origin without impor
   const plugin = defineGitConnector({ ...options, webOrigin: 'https://review.example.org',
     handlers: '({ link() { return this.platform.id + " " + this.platform.webOrigin; } })' });
   assert.equal(runInNewContext(plugin.handlers + '.link()', {}, { timeout: 1000 }), 'test https://review.example.org');
-  assert.throws(() => defineGitConnector({ ...options, permissionsHeader: 'authorization' }), /Invalid/);
+  assert.throws(() => defineGitConnector({ ...options, tokenHeader: 'authorization' }), /Invalid/);
+});
+
+test('workbench access and issue routing are explicit and pinned', () => {
+  const git = { ...options, workbench:true, issuePath:'-/tickets', features:['issues'], preserveCase:true };
+  const plugin = defineGitConnector(git);
+  assert.deepEqual(plugin.capabilities, ['git.listen','git.read']);
+  assert.equal(plugin.git.issuePath, '-/tickets');
+  assert.equal(plugin.git.preserveCase, true);
+  for (const issuePath of [undefined,'../bad','pull','//domain'])
+    assert.throws(() => defineGitConnector({ ...git, issuePath }), /issue path/);
 });
 
 test('process permissions survive packaging but stay out of the metadata-only registry', () => {
@@ -87,10 +97,13 @@ test('IM listeners have a finite ready deadline independent of stream lifetime',
   assert.ok(Number.isSafeInteger(imReadyTimeoutMs) && imReadyTimeoutMs > 0 && imReadyTimeoutMs <= 60000);
 });
 
-test('managed authentication requires the declared transport handlers', async () => {
+test('authentication and sessions require all declared handlers', async () => {
   const { validateImProvider } = await import('../index.js');
   const api = { send(){}, identity(){}, listen(){} };
-  assert.throws(() => validateImProvider(['message.listen'], api, 'app_secret'), /authenticate/);
-  assert.throws(() => validateImProvider(['message.send'], api, 'qr'), /authentication/);
-  validateImProvider(['message.listen'], {...api, authenticate(){}, setup(){}}, 'app_secret');
+  assert.throws(() => validateImProvider(['message.listen','auth.connect'], api), /authenticate/);
+  assert.throws(() => validateImProvider(['message.listen','chat.members'],api),/members/);
+  const caps = ['message.send','auth.connect','session.refresh'];
+  const handlers = {...api, authenticate(){}, session(){}};
+  assert.throws(() => validateImProvider(caps, handlers), /refresh/);
+  validateImProvider(caps, {...handlers, refresh(){}});
 });

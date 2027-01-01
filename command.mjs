@@ -107,7 +107,7 @@ export async function runProgram(file, values, signal, env) {
 }
 
 
-// Only a pinned provider can receive a managed tool. The executable and profile
+// Only an approved package can receive a managed tool. The executable and profile
 // are selected outside the handler and never exposed to its JS realm.
 export async function tool({ file, env, cwd }, { args, input, download }, signal) {
   const dir = download ? await mkdtemp(join(cwd, 'download-')) : cwd;

@@ -6,8 +6,15 @@ const valid = key => typeof key === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,11
 const limit = 1024 * 1024;
 // Synchronous bounded operations serialize mutations across calls in the same worker.
 // The host supplies an existing, private UUID directory. Never accept a path from a handler.
-export function localStorage(root, { area, operation, key, value }) {
+export function localStorage(root, { area, operation, key, value, replacement }) {
   if (!root || !['data', 'secrets'].includes(area) || (operation !== 'list' && !valid(key))) throw Error();
+  // The comparison and replacement run in one synchronous worker turn.
+  if (operation === 'compareExchange') {
+    const current = localStorage(root, { area, operation: 'get', key });
+    if (JSON.stringify(current) !== JSON.stringify(value)) return false;
+    localStorage(root, { area, operation: 'set', key, value: replacement });
+    return true;
+  }
   const dir = join(root, area);
   try { mkdirSync(dir, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
   const info = lstatSync(dir);

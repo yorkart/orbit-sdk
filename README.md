@@ -113,11 +113,59 @@ installation. Just exporting a function does not give it permission to run.
 | `chat.list` | `chats` | Return `items` of `{id,name}` and an optional opaque `continuation`. |
 | `chat.members` | `members` | Return the same page shape for the selected chat. |
 
-All optional subscription operations require `message.listen`. Keep Git
-and IM in separate packages. `auth.qr` (start, poll) and `session.refresh`
-(receive) are reserved for distribution-managed programs. Session refresh
-updates delivery context only. Registry packages cannot request managed
-credentials or host tooling.
+Use `auth.connect` with a sender, a listener or both. Implement `authenticate`
+and `identity`. Authentication receives `{config, secret, continuation?, answer?}`.
+Return `{state:'verified', account:{id,name}, credential?}` or a bounded
+`{state:'pending', continuation, prompt:{text,qr?,input?}}`. The continuation
+and optional replacement credential stay on the server. The settings bridge
+uses `saveConfig`, `continueAuth(answer?)` and `cancelAuth()`. Only publish
+an account after checking its identity. A new identity needs a new connection.
+
+For background maintenance add `session.refresh` and implement `refresh`
+and `session`, both returning `{ready:boolean}`. Refresh performs one bounded
+step. It never implies `message.listen`. Store provider state in the private
+worker directory. Use `storage.compareExchange(key, expected, next)` when
+invalidating a context concurrently with refresh. Missing keys compare as null.
+The settings bridge offers `session()`, `testDelivery()` and
+`receipt(testId, received)` for a saved connection. Import the
+`SettingsBridge` type from `@yorkart/orbit-sdk/bridge` to type the injected
+`orbit` object. Narrow the save result with `'prompt' in result`. The
+display prompt includes `qr_image` when the host rendered a QR payload.
+Each authentication step runs in a fresh candidate. Keep intermediate
+state in the continuation. Never put credentials in a prompt or public config.
+
+Neither capability grants tools or additional origins. Network calls stay
+on the package origin unless a separate trusted host policy explicitly
+authorizes HTTPS subdomains. Keep Git and IM in separate packages.
+
+### Package resources
+
+Official IM packages may include a `resources` object in `plugin.json`.
+The manifest and both implementation files are covered by the archive digest.
+The metadata-only registry cannot grant access. Hosts must check the publisher,
+archive, manifest and explicit user approval for that exact package before
+provisioning anything. Never accept resources supplied by a UI or a handler.
+Private packages can still request the separate `process:exec` rules.
+
+* Declare `domains` and `headers` together for HTTPS subdomains of a declared
+  parent of the origin and a restricted list of additional request headers.
+* A `tool` pins its `binary` basename, numeric `version`, `env` and `targets`.
+  Each Node platform-architecture key (for example `linux-x64`) supplies an
+  HTTPS `url`, `format` (`tar.gz` or `zip`), archive `sha256` and
+  `binarySha256`. The executable is a top-level member with an extra `.exe`
+  on Windows. Use tool-specific `PREFIX_CLI_*` variables with `$profile`,
+  `$data`, `1` or `0`. Never include credentials or installation scripts.
+* `this.tool({args, input?, download?})` runs that executable.
+  `this.watch({args, ready})` reads one readiness or event record per call
+  during streaming. Handlers cannot choose the executable or environment.
+
+The host-side SDK module `@yorkart/orbit-sdk/resources` exports
+`validResources` and `provisionTool`. Serialize provisioning per plugin
+in a private directory before activating an upgrade. The SDK checks bounded
+downloads and individual executable bytes, rechecks cached files on change
+and publishes by atomic rename. Keep credentials and mutable data in the
+individual connection's generation. Updating the recipe requires publishing
+a new plugin version and reviewing its permissions again.
 
 Treat IDs as opaque strings. A chat is unique within a connection. Message
 and topic IDs are unique within their chat and may repeat in other chats.
@@ -238,7 +286,43 @@ For Git identity supplied by the plugin, use `"authentication": "plugin"` inside
 unsent replies from a previous account revision, even after switching back. Tools using
 mutable global logins should bind the command to a stable account when possible.
 
-## Default Git connector
+## Package lifecycle
+
+Git and IM share one archive lifecycle. The host can start with an empty
+external catalog. Installing, replacing or removing a package changes the
+live catalog. No application restart or package-specific bootstrap is needed.
+An offline archive uses the same manifest and handler checks. A local import
+does not prove the identity of an official publisher.
+
+Use `installationContract(plugin, archiveSha256)` from
+`@yorkart/orbit-sdk/lifecycle` after checking the archive and manifest.
+Store this small record with the source URL, even after uninstall.
+Compare a proposed contract using `upgradeIssue(previous, next)`.
+A changed archive needs a higher version. Preserve existing capabilities,
+origins, Git review URLs, authentication, layout, artifact kind and features.
+Use a new ID for incompatible changes. Host checks for publisher ownership,
+resource approvals and connection permissions still apply.
+
+Stop old operations at publication. Retain per-connection data and per-consumer
+acknowledgements. Discard incompatible page continuations when a version changes.
+
+## Git workbench
+
+Set `git.workbench` to true to declare `git.read`. Implement all five operations in
+`GitWorkbench`. The host sends a normalized repository, verified identity and
+connection-scoped authentication. It retains local paths, remote credentials
+and branch discovery. `listPullRequests` lists the current user's reviews,
+`pullRequest` supplies checks and discussions, and `pullRequestDiff` verifies the
+requested file against the review and reads the pinned revisions. Use
+`this.decodeFile` for bounded base64 file content. `repositoryInfo` returns
+the project avatar and `commitLinks` resolves a full commit ID.
+
+Declare `issuePath` with the issues feature. Its path is independent of
+`reviewPath`. Use `preserveCase` for case-sensitive repository identities.
+Changes to resource paths, normalization and token headers require a new ID.
+Removing workbench access is an incompatible upgrade.
+
+## Git connector
 
 The CLI calls `defineGitConnector` for a manifest like this one.
 
@@ -252,12 +336,12 @@ The CLI calls `defineGitConnector` for a manifest like this one.
 }
 ```
 
-Orbit handles the namespace token dialog, repository selection, matching, authorization, scheduling, cursors, deduplication and binding. Reviews use `/{repository}/{reviewPath}/{number}` on git.webOrigin or the API origin. Handlers read `this.platform.id` and `this.platform.webOrigin`. The defaults are PR, pull, nested repository paths and the artifact kind `<id>.review`. Use layout owner to require two path segments.
+Orbit handles the global connection dialog, repository selection, matching, authorization, scheduling, cursors, deduplication and binding. Reviews use `/{repository}/{reviewPath}/{number}` on git.webOrigin or the API origin. Handlers read `this.platform.id` and `this.platform.webOrigin`. The defaults are PR, pull, nested repository paths and the artifact kind `<id>.review`. Use layout owner to require two path segments.
 
 - Implement identity, verify, facts, pollIntake and pollPull. Return a stable account ID and login. Verify returns true or an access report for each repository.
 - Return an event array or stream batches with `await this.publish({publish: events, next: page})` and return any remaining events. Use stable native IDs and timestamps. Ignore the configured account. For pollPull, resume a partial follow with the supplied continuation.
 - In pollIntake, use `await this.publish({publish: events, checkpoint: cursor})` after each completed unit of work. A checkpoint is an opaque nonempty string of at most 1024 characters identifying the next unread item in the current repository window. Orbit may stop at any checkpoint and resume with the same since and until plus the saved continuation. Include nested pagination state when applicable. Return the remaining event array only when the whole window is complete. Keep the cursor free of credentials. Increment the plugin version when changing cursor formats.
-- Set response to page to receive `{data, next}` with X-Next-Page, optional to receive null for 404 and 410, or checks to handle restricted CI access. Set permissionsHeader for a provider's endpoint permissions header. Rate limits remain retryable.
+- Implement the pure `decodeHttp` hook to interpret service-specific pagination, permissions, optional resources and unavailable checks. It receives bounded HTTP metadata inside the worker. The transport enforces the origin, redirects, write restrictions and timeouts. A Git plugin may declare a dedicated `tokenHeader` ending in `-token`.
 - Enable git.replies and implement reply to send comments. Supply address on events and use the provided marker for deduplication. POST is available only inside reply. The preflight feature adds prepareReply for read-only deduplication before the account and repository are rechecked. Return sent, gone or a plan with path and optional inline status. The plan is passed to reply.
 - Optional features include issues, checks, inline-reply and markdown-mentions. The context feature adds read and five metadata handlers listed in GitHandlers. Metadata handlers cannot request I/O.
 
