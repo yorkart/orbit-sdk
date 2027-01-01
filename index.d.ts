@@ -5,6 +5,10 @@ export type Capability = ImCapability | 'git.listen' | 'git.reply' | 'git.read'
 export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
 /** One argv pattern per grant. Only a final '*' matches a variable suffix. */
 export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][]; description?: string }
+export interface PluginIcon {
+  size: number
+  paths: { fill: 'currentColor' | `#${string}`; d: string }[]
+}
 export interface ConnectorOptions {
   api?: 2
   resources?: Resources
@@ -12,6 +16,8 @@ export interface ConnectorOptions {
   id: string
   name: string
   description?: string
+  descriptionI18n?: Record<string, string>
+  icon?: PluginIcon
   version: string
   origin: string
   capabilities: Capability[]

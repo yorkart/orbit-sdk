@@ -59,6 +59,28 @@ An index and its checksums are only as trustworthy as the publisher.
 
 Create a folder under plugins/ for each connector. Supply plugin.json with `"api": 2`, a unique lowercase id, name, three-part numeric version and one HTTPS origin. A Git connector adds a git object and SKILL.md. A messaging connector declares `message.send`, `message.listen` or both and supplies `"frontend": {"settings":"index.html","size":"medium"}`. The CLI injects a message bridge into the self-contained HTML page. See index.d.ts for the contracts.
 
+## Catalog display
+
+Declare display metadata in `plugin.json` or pass the same fields to the Git or IM constructor.
+The CLI includes them in the archive manifest and derives the registry entry from that manifest.
+Change the plugin version when changing its artwork or copy.
+
+```json
+{
+  "description": "Deliver notifications to a team chat.",
+  "descriptionI18n": { "zh-CN": "将通知发送到团队群聊。" },
+  "icon": { "size": 24, "paths": [{ "fill": "#2176FF", "d": "M2 3h20v14H9l-5 4v-4H2Z" }] }
+}
+```
+
+Each field is optional. The display language selects a localized description, with
+`description` as the default. Descriptions must contain text and fit in 512 characters.
+Supply up to 12 language tags such as `zh-CN`. Icons use a square coordinate system
+from 0 to `size` (an integer from 1 to 1024) and one to six filled paths in paint order.
+Use `currentColor` or six-digit hex colors. Each `d` holds up to 2048 characters of
+SVG path commands and decimal coordinates, starting with a move command.
+URLs, SVG markup, styles and event handlers are rejected. See `registry.schema.json`.
+
 ## Plugin API v2
 
 The SDK ships `runner.mjs` as the reference Node 24 child process. A package

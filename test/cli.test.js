@@ -14,6 +14,7 @@ test('build a single internal connector independently from the registry publishe
     { cwd: dir, stdio: 'pipe' });
   const read = name => readFileSync(join(dir, 'out', name));
   const metadata = { api: 2, id: 'example', name: 'Example', description: 'Alerts', version: '1.2.3',
+    descriptionI18n: { 'zh-CN': '通知' }, icon: { size: 24, paths: [{ fill: 'currentColor', d: 'M0 0h24v24Z' }] },
     permissions: [{ kind: 'process:exec', command: 'tool', args: [['send', '*']] }],
     origin: 'https://chat.example.org', capabilities: ['message.send'], frontend: { settings: 'form.html' } };
   writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ ...metadata, api: 1 }));
@@ -33,6 +34,10 @@ test('build a single internal connector independently from the registry publishe
   assert.equal(entry.distribution.url, 'example-1.2.3.orbit');
   assert.equal(entry.distribution.size, bytes.length);
   assert.equal(entry.description, 'Alerts');
+  for (const key of ['icon', 'descriptionI18n']) {
+    assert.deepEqual(entry[key], metadata[key]);
+    assert.deepEqual(decodeBundle(bytes)[key], metadata[key]);
+  }
   assert.throws(() => cli('registry', 'out', '--name', 'Internal', '--version', '42', '--base-url', 'http://foo.example'));
   writeFileSync(join(dir, 'backend.js'), '(({');
   assert.throws(() => cli('validate', '.'));

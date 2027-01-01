@@ -7,6 +7,26 @@ export const filename = ({ id, version }) => id + '-' + version + '.orbit';
 const allowed = new Set(['manifest.json', 'backend.js', 'frontend/index.html', 'skills/SKILL.md']);
 const limit = 2 * 1024 * 1024;
 
+const record = value => value && typeof value === 'object' && !Array.isArray(value);
+const text = value => typeof value === 'string' && value.trim() && [...value].length <= 512;
+
+// Icons are inert drawing instructions. A source never supplies markup or a URL.
+export function displayMetadata({ description, descriptionI18n, icon }) {
+  if (description !== undefined && !text(description)) throw Error('Invalid connector description');
+  if (descriptionI18n !== undefined && (!record(descriptionI18n) || !Object.keys(descriptionI18n).length
+    || Object.keys(descriptionI18n).length > 12 || Object.entries(descriptionI18n).some(([tag, value]) =>
+      !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/.test(tag) || !text(value))))
+    throw Error('Invalid localized description');
+  if (icon !== undefined && (!record(icon) || Object.keys(icon).some(key => !['size', 'paths'].includes(key))
+    || !Number.isInteger(icon.size) || icon.size < 1 || icon.size > 1024
+    || !Array.isArray(icon.paths) || !icon.paths.length || icon.paths.length > 6
+    || icon.paths.some(path => !record(path) || Object.keys(path).some(key => !['fill', 'd'].includes(key))
+      || typeof path.fill !== 'string' || !/^(currentColor|#[0-9a-fA-F]{6})$/.test(path.fill)
+      || typeof path.d !== 'string' || path.d.length > 2048 || !/^[Mm][0-9., +MmZzLlHhVvCcSsQqTtAa-]+$/.test(path.d))))
+    throw Error('Invalid connector icon');
+  return { ...(description && { description }), ...(descriptionI18n && { descriptionI18n }), ...(icon && { icon }) };
+}
+
 const interpreter = /^(?:(?:ba|da|k|z|tc|c|a)?sh|fish|busybox|env|xargs|sudo|su|doas|osascript|cmd|powershell|pwsh|node(?:js)?|deno|bun|python[\d.]*|perl|ruby|php|lua|tclsh|npx|npm|yarn|pnpm|awk|gawk|make|exec)(?:\.exe)?$/iu;
 
 export function validateExecution(permissions, authentication) {
@@ -32,6 +52,7 @@ export function validateExecution(permissions, authentication) {
 
 export function encodeBundle({ handlers, frontend, git, ...metadata }) {
   if (metadata.api !== 2) throw Error('Plugin API v2 required');
+  displayMetadata(metadata);
   if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git) throw Error('Invalid connector resources');
   validateExecution(metadata.permissions, git?.authentication);
   // Compile the expression for diagnostics without evaluating plugin code.
@@ -64,6 +85,7 @@ export function decodeBundle(bytes) {
   };
   const { runtime, frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
   if (runtime !== 'worker') throw Error('Unsupported plugin runtime');
+  displayMetadata(metadata);
   if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git) throw Error('Invalid connector resources');
   validateExecution(metadata.permissions, git?.authentication);
   if (metadata.api !== 2 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
@@ -82,12 +104,12 @@ export function registry(bundles, { name, version, baseUrl }) {
   const ids = new Set();
   const plugins = bundles.map(bytes => {
     const plugin = decodeBundle(bytes);
-    const { api, type, id, name, description, version, origin, capabilities, git } = plugin;
+    const { api, type, id, name, version, origin, capabilities, git } = plugin;
     if (ids.has(id)) throw Error('Duplicate plugin ' + id);
     ids.add(id);
     const url = base ? new URL(filename(plugin), base).href : filename(plugin);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    return { api, type, id, name, version, ...(description && { description }), origin,
+    return { api, type, id, name, version, ...displayMetadata(plugin), origin,
       ...(git?.webOrigin && { webOrigin: git.webOrigin }), capabilities, distribution: { url, size: bytes.length, sha256 } };
   });
   return { schemaVersion: 2, name, version, plugins };
