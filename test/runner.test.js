@@ -98,19 +98,23 @@ test('rejects legacy initialization and IM capability mismatches', async t => {
   assert.equal(defineImConnector({...input,capabilities:['message.listen']}).api,2);
 });
 
-test('IM contracts separate subscription operations from managed login and session refresh', async () => {
-  const { imHandlers, validateImProvider } = await import('../index.js');
+test('interactive auth and session operations are available to installed IM plugins', async t => {
   const input = { id:'custom-chat', name:'Chat', version:'1.0.0', origin:'https://example.org', html:'<form/>', handlers:'({})' };
   assert.throws(() => defineImConnector({...input, html:undefined, capabilities:['message.listen']}), /settings HTML/);
-  assert.throws(() => defineImConnector({...input, capabilities:['message.listen','git.listen']}));
-  for (const key of Object.keys(imHandlers)) {
-    if (key !== 'message.send' && key !== 'message.listen')
-      assert.throws(() => defineImConnector({...input, capabilities:['message.send',key]}));
+  const capabilities = ['message.send','auth.connect','session.refresh'];
+  assert.deepEqual(defineImConnector({...input, capabilities}).capabilities, capabilities);
+  for (const bad of [['message.send','message.reply'], ['message.listen','git.listen'], ['auth.connect'], ['message.send','auth.qr'], ['message.listen','session.refresh']])
+    assert.throws(() => defineImConnector({...input,capabilities:bad}));
+  const root = await mkdtemp(join(tmpdir(), 'sdk-session-'));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const w = runtime(t,root);
+  await w.load('({ update([old,next]) { return this.storage.compareExchange("context",old,next) }, request(origin) {return this.http({origin,path:"/"})} })');
+  for (const [id,old,next,expected] of [[1,null,'first',true],[2,'first','second',true],[3,'first',null,false]]) {
+    w.call(id,'update',[old,next],{storage:true});
+    assert.equal((await w.receive()).result,expected);
   }
-  for (const key of ['auth.qr','session.refresh'])
-    assert.throws(() => defineImConnector({...input, capabilities:['message.listen',key]}));
-  assert.throws(() => validateImProvider(['message.listen'],{listen(){}}),/identity/);
-  assert.throws(() => validateImProvider(['message.send','auth.qr'],{send(){},start(){}}),/poll/);
-  assert.throws(() => validateImProvider(['message.listen','chat.members'],{identity(){},listen(){}}),/members/);
-  validateImProvider(['message.send','session.refresh'],{send(){},receive(){}});
+  for(const origin of ['https://other.org','https://badexample.org','https://sub.example.org:1234','http://sub.example.org']) {
+    w.call(4,'request',origin,{origin:'https://example.org',domains:['example.org']});
+    assert.equal((await w.receive()).error.kind,'denied');
+  }
 });

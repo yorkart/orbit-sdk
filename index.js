@@ -2,7 +2,7 @@ import contract from './im.json' with { type: 'json' };
 import { validateExecution } from './bundle.js';
 export { encodeBundle, decodeBundle, registry, filename } from './bundle.js';
 
-const reserved = new Set(['im', 'tasks', 'automation', 'feishu', 'wechat', 'orbit', 'repository', 'git', 'constructor',
+const reserved = new Set(['im', 'tasks', 'automation', 'orbit', 'repository', 'git', 'constructor',
   'settings', 'ticket', 'trigger', 'thread', 'skill', 'prompts', 'runtime', 'evaluation', 'namespaces', 'config', 'platforms', 'catalog']);
 
 export function defineConnector({ api = 2, id, name, version, description, origin, capabilities, handlers, html, permissions, size = 'medium', git }) {
@@ -14,7 +14,7 @@ export function defineConnector({ api = 2, id, name, version, description, origi
   if (url.protocol !== 'https:' || url.origin !== origin || origin.length > 256) throw Error('Declare one HTTPS origin');
   if (!Array.isArray(capabilities) || !capabilities.length || new Set(capabilities).size !== capabilities.length ||
     (git ? !capabilities.includes('git.listen') || capabilities.some(c => !['git.listen','git.reply'].includes(c))
-      : capabilities.some(c => !Object.hasOwn(contract.operations,c) || c !== 'message.send' && !capabilities.includes('message.listen'))))
+      : !validImCapabilities(capabilities)))
     throw Error('Invalid capabilities');
   if (!git && !html) throw Error('Missing settings HTML');
   if (html && (!['small','medium','large','fullscreen'].includes(size) || html.length > 256 * 1024)) throw Error('Invalid settings HTML');
@@ -48,29 +48,19 @@ export function defineImConnector(options) {
   return defineConnector(options);
 }
 
-// Managed operations require host-provisioned credentials. Registry bundles
-// cannot request this trust level, even if they export matching handlers.
 export const imReadyTimeoutMs = contract.readyTimeoutMs;
-export const imHandlers = Object.freeze(Object.fromEntries(Object.entries({
-  ...contract.operations, ...contract.managed,
-}).map(([key, methods]) => [key, Object.freeze(methods)])));
+export const imHandlers = Object.freeze(Object.fromEntries(Object.entries(contract.operations)
+  .map(([key, methods]) => [key, Object.freeze(methods)])));
 
-export function validateImProvider(capabilities, handlers, authentication) {
-  if (!Array.isArray(capabilities) || !capabilities.length || new Set(capabilities).size !== capabilities.length)
-    throw Error('Invalid IM capabilities');
-  const requiredMethods = new Set();
-  if (authentication !== undefined) {
-    if (!Object.hasOwn(contract.authentication, authentication)
-        || (authentication === 'qr') !== capabilities.includes('auth.qr')) throw Error('Invalid IM authentication');
-    for (const method of contract.authentication[authentication]) requiredMethods.add(method);
-  }
-  for (const key of capabilities) {
-    const required = Object.hasOwn(contract.managed,key) ? 'message.send' : 'message.listen';
-    if (!Object.hasOwn(imHandlers,key) || key !== 'message.send' && !capabilities.includes(required))
-      throw Error('Invalid IM capability ' + key);
-    for (const method of imHandlers[key]) requiredMethods.add(method);
-  }
-  for (const method of requiredMethods) {
+export function validImCapabilities(caps) {
+  return Array.isArray(caps) && caps.length > 0 && new Set(caps).size === caps.length &&
+    caps.every(key => typeof key === 'string' && Object.hasOwn(imHandlers, key) &&
+      (!Object.hasOwn(contract.requires, key) || contract.requires[key].some(base => caps.includes(base))));
+}
+
+export function validateImProvider(capabilities, handlers) {
+  if (!validImCapabilities(capabilities)) throw Error('Invalid IM capabilities');
+  for (const key of capabilities) for (const method of imHandlers[key]) {
     if (!Object.hasOwn(handlers,method) || typeof handlers[method] !== 'function') throw Error('Missing IM handler ' + method);
   }
 }

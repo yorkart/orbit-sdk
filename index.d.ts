@@ -1,5 +1,4 @@
-export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members'
-export type ManagedImCapability = 'auth.qr' | 'session.refresh'
+export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members' | 'auth.connect' | 'session.refresh'
 export type Capability = ImCapability | 'git.listen' | 'git.reply'
 export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
 /** One argv pattern per grant. Only a final '*' matches a variable suffix. */
@@ -53,6 +52,8 @@ export declare function decodeBundle(bytes: Uint8Array): Connector
 export declare function registry(bundles: Uint8Array[], options: RegistryOptions): Registry
 export interface Request {
   path: string
+  /** Only origins allowed by the host network policy are accepted. */
+  origin?: string
   method?: 'GET' | 'POST'
   headers?: Record<string, string>
   response?: 'page' | 'optional' | 'checks'
@@ -62,6 +63,7 @@ export interface Request {
 export interface LocalStorage {
   get<T = unknown>(key: string): Promise<T | null>
   set(key: string, value: unknown): Promise<void>
+  compareExchange(key: string, expected: unknown, value: unknown): Promise<boolean>
   delete(key: string): Promise<boolean>
   list(): Promise<string[]>
 }
@@ -106,8 +108,16 @@ export interface ImContextMessage {
 }
 export type ImContext = {status:'ok'; messages:ImContextMessage[]; next?:string|null}
   | {status:'unavailable'; reason:string; code?:string}
+export interface ImPrompt { text: string; qr?: string; input?: boolean }
+export type ImAuthentication =
+  | {state:'pending'; continuation:unknown; prompt:ImPrompt}
+  | {state:'verified'; account:ImChoice; credential?:string}
+export interface ImSession { ready:boolean }
 export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: string }> {
-  send?: Handler<Auth & {message: Notification; deliveryId:string}, true | {retryWithoutContext:true}>
+  authenticate?: Handler<Auth & {continuation?:unknown; answer?:string}, ImAuthentication>
+  session?: Handler<Auth, ImSession>
+  refresh?: Handler<Auth, ImSession>
+  send?: Handler<Auth & {message: Notification; deliveryId:string}, true>
   identity?: Handler<Auth, ImChoice>
   listen?: Handler<Auth & {account:{id:string}}, void>
   history?: Handler<Auth & {account:{id:string}; chat:string; direct:boolean; start:number; end:number; cursor?:string; thread?:string},
@@ -119,15 +129,9 @@ export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: str
   context?: Handler<Auth & {meta:Record<string,unknown>; at:string; part:string; cursor?:string; continuation?:unknown}, ImContext | {continuation:unknown}>
   attachment?: Handler<Auth & {chat:string; messageId:string; key:string}, {bytes:string}>
 }
-export interface ManagedImHandlers {
-  authenticate?: Handler<{appId:string; secret:string}, ImChoice>
-  setup?: Handler<{app:string; secret:string}, void>
-  start?: Handler<{previous?:string|null}, {qrcode:string; qrcode_img_content:string}>
-  poll?: Handler<{qrcode:string; code?:string; previous?:{account:string; user:string}}, {status:string; message:string; redirect?:string; restored?:boolean; credentials?:Record<string,string>}>
-  receive?: Handler<{cursor:string; user:string; token:string}, {cursor?:string; context?:string}>
-}
-export declare const imHandlers: Readonly<Record<ImCapability | ManagedImCapability, readonly string[]>>
-export declare function validateImProvider(capabilities: readonly string[], handlers: object, authentication?: 'qr' | 'app_secret'): void
+export declare const imHandlers: Readonly<Record<ImCapability, readonly string[]>>
+export declare function validImCapabilities(caps: unknown): caps is ImCapability[]
+export declare function validateImProvider(capabilities: readonly string[], handlers: object): void
 export declare function defineImConnector(options: Omit<ConnectorOptions, 'capabilities'> & {
   capabilities: ImCapability[]
   html:string

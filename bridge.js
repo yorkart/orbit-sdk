@@ -28,6 +28,11 @@ export function connect() {
   return {
     ready: () => call('ready'), getContext: () => call('getContext'), getConfig: () => call('getConfig'),
     saveConfig: (value, revision, secret) => call('saveConfig', { value, revision, secret }),
+    continueAuth: (answer) => call('continueAuth', { answer }),
+    cancelAuth: () => call('cancelAuth'),
+    session: () => call('session'),
+    testDelivery: () => call('testDelivery'),
+    receipt: (testId, received) => call('receipt', { testId, received }),
     invoke: (action, input) => call('invoke', { action, input }),
     setDirty: dirty => call('setDirty', dirty), close: () => call('close')
   };

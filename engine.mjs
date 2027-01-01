@@ -18,8 +18,8 @@ const bootstrap = `
       else resolve(response.value);
     };
   });
-  const area = name => Object.freeze(Object.fromEntries(['get','set','delete','list'].map(operation =>
-    [operation, (key,value) => local('storage', {area:name, operation,key,value})])));
+  const area = name => Object.freeze(Object.fromEntries(['get','set','delete','list','compareExchange'].map(operation =>
+    [operation, (key,value,replacement) => local('storage', {area:name, operation,key,value,replacement})])));
   const invoke = async ({name,input}) => {
     const api = load();
     const names = Object.keys(api).filter(key => typeof api[key] === 'function');
@@ -68,11 +68,18 @@ async function http(options, method, policy, { request = fetch, signal, emit }) 
   if (!policy.origin || typeof path !== 'string' || !path.startsWith('/') || path.length > 4096 ||
       !['POST','GET'].includes(verb) || (probe && !probes.includes(probe)) ||
       (policy.git && verb === 'POST' && method !== 'reply')) throw new Failure({ kind: 'denied' });
-  const url = new URL(path, policy.origin);
-  if (url.origin !== policy.origin || url.username || url.password || url.hash) throw new Failure({ kind: 'denied' });
+  const origin = options.origin ?? policy.origin;
+  if (origin !== policy.origin) {
+    const extra = new URL(origin);
+    if (extra.origin !== origin || extra.protocol !== 'https:' || extra.port ||
+        !policy.domains?.some(domain => extra.hostname.endsWith('.' + domain)))
+      throw new Failure({ kind: 'denied' });
+  }
+  const url = new URL(path, origin);
+  if (url.origin !== origin || url.username || url.password || url.hash) throw new Failure({ kind: 'denied' });
   const headers = new Headers();
   for (const [key, value] of Object.entries(fields)) {
-    if (!/^(?:authorization|accept|private-token|authorizationtype|ilink-app-(?:id|clientversion)|x-[a-z0-9-]+)$/iu.test(key) ||
+    if ((!/^(?:authorization|accept|private-token|x-[a-z0-9-]+)$/iu.test(key) && !policy.headers?.includes(key.toLowerCase())) ||
         typeof value !== 'string' || value.length > 8192) throw new Failure({ kind: 'denied' });
     headers.set(key, value);
   }

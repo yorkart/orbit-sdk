@@ -113,11 +113,25 @@ installation. Just exporting a function does not give it permission to run.
 | `chat.list` | `chats` | Return `items` of `{id,name}` and an optional opaque `continuation`. |
 | `chat.members` | `members` | Return the same page shape for the selected chat. |
 
-All optional subscription operations require `message.listen`. Keep Git
-and IM in separate packages. `auth.qr` (start, poll) and `session.refresh`
-(receive) are reserved for distribution-managed programs. Session refresh
-updates delivery context only. Registry packages cannot request managed
-credentials or host tooling.
+Use `auth.connect` with a sender, a listener or both. Implement `authenticate`
+and `identity`. Authentication receives `{config, secret, continuation?, answer?}`.
+Return `{state:'verified', account:{id,name}, credential?}` or a bounded
+`{state:'pending', continuation, prompt:{text,qr?,input?}}`. The continuation
+and optional replacement credential stay on the server. The settings bridge
+uses `saveConfig`, `continueAuth(answer?)` and `cancelAuth()`. Only publish
+an account after checking its identity. A new identity needs a new connection.
+
+For background maintenance add `session.refresh` and implement `refresh`
+and `session`, both returning `{ready:boolean}`. Refresh performs one bounded
+step. It never implies `message.listen`. Store provider state in the private
+worker directory. Use `storage.compareExchange(key, expected, next)` when
+invalidating a context concurrently with refresh. Missing keys compare as null.
+The settings bridge offers `session()`, `testDelivery()` and
+`receipt(testId, received)` for a saved connection.
+
+Neither capability grants tools or additional origins. Network calls stay
+on the package origin unless a separate trusted host policy explicitly
+authorizes HTTPS subdomains. Keep Git and IM in separate packages.
 
 Treat IDs as opaque strings. A chat is unique within a connection. Message
 and topic IDs are unique within their chat and may repeat in other chats.

@@ -1,9 +1,5 @@
 {
   "readyTimeoutMs": 60000,
-  "authentication": {
-    "app_secret": ["authenticate", "setup", "identity"],
-    "qr": ["start", "poll"]
-  },
   "operations": {
     "message.send": [
       "send"
@@ -32,15 +28,44 @@
     ],
     "chat.members": [
       "members"
-    ]
-  },
-  "managed": {
-    "auth.qr": [
-      "start",
-      "poll"
+    ],
+    "auth.connect": [
+      "authenticate",
+      "identity"
     ],
     "session.refresh": [
-      "receive"
+      "session",
+      "refresh"
+    ]
+  },
+  "requires": {
+    "message.reply": [
+      "message.listen"
+    ],
+    "message.react": [
+      "message.listen"
+    ],
+    "message.history": [
+      "message.listen"
+    ],
+    "message.context": [
+      "message.listen"
+    ],
+    "message.attachment": [
+      "message.listen"
+    ],
+    "chat.list": [
+      "message.listen"
+    ],
+    "chat.members": [
+      "message.listen"
+    ],
+    "auth.connect": [
+      "message.send",
+      "message.listen"
+    ],
+    "session.refresh": [
+      "auth.connect"
     ]
   }
 }

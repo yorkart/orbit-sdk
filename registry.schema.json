@@ -31,9 +31,10 @@
             "oneOf": [
               { "items": { "enum": ["git.listen", "git.reply"] }, "contains": { "const": "git.listen" } },
               { "items": { "not": { "enum": ["git.listen", "git.reply"] } },
-                "anyOf": [{ "contains": { "const": "message.listen" } }, { "items": { "const": "message.send" } }] }
+                "anyOf": [{ "contains": { "const": "message.listen" } }, { "contains": { "const": "message.send" }, "items": { "enum": ["message.send", "auth.connect", "session.refresh"] } }],
+                "if": { "contains": { "const": "session.refresh" } }, "then": { "contains": { "const": "auth.connect" } } }
             ],
-            "items": { "enum": ["message.send", "message.listen", "message.reply", "message.react", "message.history", "message.context", "message.attachment", "chat.list", "chat.members", "git.listen", "git.reply"] }
+            "items": { "enum": ["message.send", "message.listen", "message.reply", "message.react", "message.history", "message.context", "message.attachment", "chat.list", "chat.members", "auth.connect", "session.refresh", "git.listen", "git.reply"] }
           },
           "distribution": {
             "type": "object",
