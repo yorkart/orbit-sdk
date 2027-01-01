@@ -3,7 +3,7 @@ import { unzipSync, zipSync } from 'fflate';
 import assert from 'node:assert/strict';
 import { defineConnector, defineGitConnector, encodeBundle, decodeBundle, registry } from '../index.js';
 
-const options = { id: 'test', name: 'Test', version: '1.0.0', origin: 'https://git.example.org', handlers: '{}', skill: 'Use git' };
+const options = { id: 'test', name: 'Test', version: '1.0.0', origin: 'https://git.example.org', handlers: 'export default {}', skill: 'Use git' };
 test('catalog metadata rejects remote, active, oversized and malformed content at every boundary', () => {
   const icon = { size: 24, paths: [{ fill: '#7853ff', d: 'M2 2h20v20Z' }] };
   const git = defineGitConnector({ ...options, icon, description: 'Code review', descriptionI18n: { 'zh-CN': '代码审查' } });
@@ -35,9 +35,8 @@ test('git connector defaults and deterministic package integrity', () => {
   assert.doesNotMatch(JSON.stringify(row), /handlers|frontend|skill|Use git/);
   assert.notEqual(row.distribution.sha256, index([{ ...git, name: 'New' }]).plugins[0].distribution.sha256);
   assert.throws(() => index([git, git]), /Duplicate/);
-  assert.throws(() => encodeBundle({ ...git, handlers: '(!' }), /Unexpected/);
   assert.throws(() => defineGitConnector({ ...options, origin: 'http://example.org' }), /HTTPS/);
-  assert.throws(() => defineConnector({ ...options, capabilities: ['message.send'] }), /HTML/);
+  assert.throws(() => defineConnector({ id: options.id, version: options.version, name: options.name, handlers: options.handlers, origin: options.origin, capabilities: ['message.send'] }), /HTML/);
 });
 
 test('separate web origin and opt-in replies', () => {
@@ -56,14 +55,6 @@ test('extended Git features require explicit opt-in and valid metadata', () => {
     assert.throws(() => defineGitConnector({ ...options, ...extra }), /Invalid/);
 });
 
-test('Git handlers receive the selected platform ID and web origin without importing Server code', async () => {
-  const { runInNewContext } = await import('node:vm');
-  const plugin = defineGitConnector({ ...options, webOrigin: 'https://review.example.org',
-    handlers: '({ link() { return this.platform.id + " " + this.platform.webOrigin; } })' });
-  assert.equal(runInNewContext(plugin.handlers + '.link()', {}, { timeout: 1000 }), 'test https://review.example.org');
-  assert.throws(() => defineGitConnector({ ...options, tokenHeader: 'authorization' }), /Invalid/);
-});
-
 test('workbench access and issue routing are explicit and pinned', () => {
   const git = { ...options, workbench:true, issuePath:'-/tickets', features:['issues'], preserveCase:true };
   const plugin = defineGitConnector(git);
@@ -74,38 +65,20 @@ test('workbench access and issue routing are explicit and pinned', () => {
     assert.throws(() => defineGitConnector({ ...git, issuePath }), /issue path/);
 });
 
-test('process permissions survive packaging but stay out of the metadata-only registry', () => {
-  const permissions = [
-    { kind: 'process:exec', command: 'tool', description: 'Identify the current account', args: [['user', 'view']] },
-    { kind: 'process:exec', command: 'tool', args: [['mr', 'list', '*']] },
-  ];
-  const plugin = defineGitConnector({ ...options, authentication: 'plugin', permissions });
-  const bytes = encodeBundle(plugin);
-  assert.deepEqual(decodeBundle(bytes).permissions, permissions);
-  assert.equal(decodeBundle(bytes).git.authentication, 'plugin');
-  assert.equal('permissions' in registry([bytes], { name: 'Test', version: '1' }).plugins[0], false);
-  assert.throws(() => defineGitConnector({ ...options, authentication: 'unknown' }), /authentication/);
-  for (const extra of [{ command: '/bin/tool' }, { command: 'sh' }, { kind: 'other' }, { access: 'read' }, { args: ['a'] },
-    { description: 2 }, { description: '   ' }, { description: 'x'.repeat(513) },
-    { args: [['*', 'command']] }, { args: [['a'], ['a']] }, { args: [['bad\0']] }, { args: [[1]] }]) {
-    const invalid = [{ ...permissions[0], ...extra }];
-    assert.throws(() => defineGitConnector({ ...options, permissions: invalid }), /process/);
-    assert.throws(() => encodeBundle({ ...plugin, permissions: invalid }), /process/);
-  }
-});
-
-test('v1 manifests cannot be repackaged or silently upgraded', () => {
-  assert.throws(() => defineGitConnector({ ...options, api: 1 }), /v2/);
+test('legacy packages and grant declarations are rejected', () => {
   const plugin = defineGitConnector(options);
-  assert.equal(plugin.api, 2);
-  assert.throws(() => encodeBundle({ ...plugin, api: 1 }), /v2/);
-  assert.equal(registry([encodeBundle(plugin)], { name: 'test', version: '2' }).schemaVersion, 2);
+  for (const changes of [{ api: 1 }, { api: 2 }, { resources: {} }, { permissions: [] }, { tokenHeader: 'private-token' }]) {
+    assert.throws(() => defineGitConnector({ ...options, ...changes }));
+    assert.throws(() => encodeBundle({ ...plugin, ...changes }));
+  }
+  assert.throws(() => defineGitConnector({ ...options, authentication: 'unknown' }), /authentication/);
+  assert.equal(registry([encodeBundle(plugin)], { name: 'test', version: '3' }).schemaVersion, 3);
 });
 
 test('an earlier bundle without a worker contract is rejected before invocation', () => {
   const files = unzipSync(encodeBundle(defineGitConnector(options)));
   const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']));
-  assert.equal(manifest.runtime,'worker');
+  assert.equal(manifest.runtime,'node');
   delete manifest.runtime;
   files['manifest.json'] = Buffer.from(JSON.stringify(manifest));
   assert.throws(() => decodeBundle(zipSync(files)), /runtime/);
@@ -125,4 +98,19 @@ test('authentication and sessions require all declared handlers', async () => {
   const handlers = {...api, authenticate(){}, session(){}};
   assert.throws(() => validateImProvider(caps, handlers), /refresh/);
   validateImProvider(caps, {...handlers, refresh(){}});
+});
+
+test('the host and publisher share manifest, registry and operation rules', async () => {
+  const { validateConnector, validateRegistry, requiredHandlers } = await import('../index.js');
+  const p = defineGitConnector({ ...options, replies:true, workbench:true, features:['preflight'] });
+  validateConnector(p);
+  for (const key of ['identity','verify','commitLinks','pullRequestDiff','reply','prepareReply'])
+    assert.ok(requiredHandlers(p).includes(key));
+  const data = registry([encodeBundle(p)],{name:'N',version:'1'});
+  validateRegistry(data);
+  for (const change of [{permissions:[]},{api:2},{id:'tasks'},{capabilities:['message.send','git.listen']}]) {
+    assert.throws(() => validateRegistry({...data,plugins:[{...data.plugins[0],...change}]}));
+    assert.throws(() => validateConnector({...p,...change}));
+  }
+  assert.throws(() => validateConnector({...p,git:{...p.git,unknown:true}}));
 });

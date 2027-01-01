@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Orbit plugin registry v2",
+  "title": "Orbit plugin registry v3",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "name", "version", "plugins"],
   "properties": {
-    "schemaVersion": { "const": 2 },
+    "schemaVersion": { "const": 3 },
     "name": { "type": "string", "minLength": 1, "maxLength": 128 },
     "version": { "type": "string", "minLength": 1, "maxLength": 128 },
     "plugins": {
@@ -16,7 +16,7 @@
         "additionalProperties": false,
         "required": ["api", "type", "id", "name", "version", "origin", "capabilities", "distribution"],
         "properties": {
-          "api": { "const": 2 },
+          "api": { "const": 3 },
           "type": { "const": "connector" },
           "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$" },
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },

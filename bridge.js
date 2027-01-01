@@ -4,7 +4,7 @@ export function connect() {
   const pending = new Map();
   const channel = new Promise(resolve => {
     function receive(event) {
-      if (event.source !== parent || event.data !== 'orbit.connect.v2' || !event.ports[0]) return;
+      if (event.source !== parent || event.data !== 'orbit.connect.v3' || !event.ports[0]) return;
       window.removeEventListener('message', receive);
       const port = event.ports[0];
       port.onmessage = ({ data: { id, value, error } }) => {

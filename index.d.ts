@@ -1,18 +1,13 @@
-import type { Resources } from './resources.mjs'
-export type { Resources, ToolSpec, ToolAsset } from './resources.mjs'
+import type { ImEvent, ImMessage, ImFailureInfo } from './im-events.mjs'
+export type { ImEvent, ImMessage } from './im-events.mjs'
 export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members' | 'auth.connect' | 'session.refresh'
 export type Capability = ImCapability | 'git.listen' | 'git.reply' | 'git.read'
-export interface ProcessRequest { kind: 'process:exec'; command: string; args: string[] }
-/** One argv pattern per grant. Only a final '*' matches a variable suffix. */
-export interface ProcessPermission { kind: 'process:exec'; command: string; args: string[][]; description?: string }
 export interface PluginIcon {
   size: number
   paths: { fill: 'currentColor' | `#${string}`; d: string }[]
 }
 export interface ConnectorOptions {
-  api?: 2
-  resources?: Resources
-  permissions?: ProcessPermission[]
+  api?: 3
   id: string
   name: string
   description?: string
@@ -29,7 +24,6 @@ export type GitFeature = 'issues' | 'checks' | 'inline-reply' | 'context' | 'pre
 export type GitAuthentication = 'token' | 'plugin'
 export interface GitMetadata {
   authentication?: GitAuthentication
-  tokenHeader?: string
   issuePath?: string
   preserveCase?: boolean
   artifact?: string
@@ -45,72 +39,58 @@ export interface GitOptions extends Omit<ConnectorOptions, 'capabilities'>, GitM
   webOrigin?: string
 }
 export interface Connector extends Omit<ConnectorOptions, 'html' | 'size'> {
-  api: 2
+  api: 3
   type: 'connector'
-  frontend?: { html: string; size: string }
+  frontend?: { html: string; size: NonNullable<ConnectorOptions['size']> }
   git?: GitMetadata & { skill: string; noun: 'PR' | 'MR'; reviewPath: string; webOrigin?: string }
 }
 export declare function defineConnector(options: ConnectorOptions): Connector
 export declare function defineGitConnector(options: GitOptions): Connector
-export interface RegistryEntry extends Omit<Connector, 'handlers' | 'frontend' | 'git' | 'permissions' | 'resources'> {
+export interface RegistryEntry extends Omit<Connector, 'handlers' | 'frontend' | 'git'> {
   webOrigin?: string
   distribution: { url: string; sha256: string; size: number }
 }
 export interface RegistryOptions { name: string; version: string; baseUrl?: string }
-export interface Registry { schemaVersion: 2; name: string; version: string; plugins: RegistryEntry[] }
+export interface Registry { schemaVersion: 3; name: string; version: string; plugins: RegistryEntry[] }
+export declare const archiveLimit: number
+export declare const reserved: ReadonlySet<string>
+export declare function validateConnector(value: unknown): asserts value is Connector
+export declare function validateRegistry(value: unknown): asserts value is Registry
+export declare function requiredHandlers(plugin: Pick<Connector, 'git' | 'capabilities'>): string[]
 export declare function filename(plugin: Pick<Connector, 'id' | 'version'>): string
 export declare function encodeBundle(plugin: Connector): Uint8Array
 export declare function decodeBundle(bytes: Uint8Array): Connector
 export declare function registry(bundles: Uint8Array[], options: RegistryOptions): Registry
-export interface Request {
-  path: string
-  /** Only origins allowed by the host network policy are accepted. */
-  origin?: string
-  method?: 'GET' | 'POST'
-  headers?: Record<string, string>
-  response?: string
-  probe?: string
-  body?: unknown
-}
-export interface LocalStorage {
-  get<T = unknown>(key: string): Promise<T | null>
-  set(key: string, value: unknown): Promise<void>
-  compareExchange(key: string, expected: unknown, value: unknown): Promise<boolean>
-  delete(key: string): Promise<boolean>
-  list(): Promise<string[]>
+export type GitReport = {kind:'write'} | {kind:'checks'; value:'verified'|'unavailable'}
+export type EventFrame = {kind:'event'; value:ImEvent; receipt?:string} | {kind:'batch'; value:Publish; failed:boolean} | GitReport
+export type FailureInfo = ImFailureInfo | {
+  kind: 'execution' | 'network' | 'http'; status?: number; forbidden?: boolean; gone?: boolean; permissions?: string; delay?: number
+  probe?: string; invalid?: boolean; redirect?: boolean; timeout?: boolean; code?: string
 }
 export interface Runtime {
-  readonly storage: LocalStorage
-  readonly secrets: LocalStorage
-  http<T = unknown>(request: Request): Promise<T>
-  exec<T = unknown>(request: ProcessRequest): Promise<T>
-  tool(request: { args: string[]; input?: string; download?: boolean }): Promise<{ ok: boolean; output: string; diagnostic: string } | { ok: true; bytes: string }>
-  watch(request: { args: string[]; ready: string }): Promise<{ ready: true } | { event: unknown }>
-  publish(batch: Publish): Promise<void>
+  readonly signal: AbortSignal
+  readonly root: string | undefined
+  readonly operation: string
+  readonly probe: boolean
+  readonly platform: { id:string; origin:string; webOrigin:string }
+  publish(batch: Publish, failed?:boolean): Promise<void>
   emit(event: ImEvent): Promise<void>
-  delay(ms: number): Promise<void>
-  nonce(): Promise<string>
-  decodeFile(base64: string): Promise<{text:string|null; binary:boolean; truncated:boolean}>
+  report(event: GitReport): Promise<void>
 }
 export type Handler<T, R> = (this: Runtime, input: T) => R | Promise<R>
 export type CommandFrame =
-  | { id: 0; method: 'initialize'; params: { api: 2; handlers: string; root?: string } }
+  | { id: 0; method: 'initialize'; params: { api: 3; handlers: string; platform: Runtime['platform']; root?: string } }
   | { method: 'cancel'; params: { call: number } }
   | { id: -1; method: 'ping' } | { method: 'shutdown' }
-  | { id: number; method: 'invoke'; params: { name: string; input: unknown; policy?: Record<string, unknown> } }
+  | { id: number; method: 'invoke'; params: { name: string; input: unknown; probe?: boolean } }
 export type OutputFrame = { id: number } & (
-  | { type: 'event'; sequence: number; value: {kind:'event'; value:ImEvent} | {kind:'batch'; value:Publish; failed:boolean} |
-      {kind:'write'} | {kind:'checks'; value:'verified'|'unavailable'} }
+  | { type: 'event'; sequence: number; value: EventFrame }
+  | { type: 'cancelled' }
   | { type: 'result'; result: unknown }
-  | { type: 'error'; error: {kind:string} })
+  | { type: 'error'; error: FailureInfo })
 /** Opaque IDs. A message, topic or attachment is only unique within its chat. */
 export type ImTarget = { chat: string; target: string; uuid: string }
 export declare const imReadyTimeoutMs: number
-export interface ImMessage {
-  id: string; chat: string; sender: string; direct: boolean; mentioned: boolean
-  thread: string; parent: string; time: number; text: string; root: string; human: boolean; images?:string[]
-}
-export type ImEvent = { type:'ready' } | { type:'message'; message:ImMessage } | { type:'invalid'; reason:string; resource:string; chat:string; direct:boolean }
 export interface Notification {
   title: string; body: string; body_label: string; markdown: boolean; error: boolean
   fields: {label: string; value: string; url: string | null}[]
@@ -168,14 +148,6 @@ export interface Reply {
 }
 export interface Window { token: string; identity: Account; repository: string; since: string; until: string; continuation?: string; access: Access; bots: string[] }
 type WithAuth<A extends GitAuthentication, T> = A extends 'plugin' ? Omit<T, 'token'> : T
-export interface GitHttpResponse {
-  status: number; method: 'GET' | 'POST'; headers: Record<string,string>; message: string
-  response?: string; verifying: boolean
-}
-export interface GitHttpDecision {
-  next?: string | null; checks?: 'verified' | 'unavailable'; permissions?: string
-  forbidden?: boolean; gone?: boolean; missing?: boolean; optional?: boolean
-}
 export interface ReviewUser { id: string; username: string; display_name: string }
 export interface ReviewSummary {
   number: number; status: 'open' | 'merged' | 'closed'; draft: boolean; title: string
@@ -208,10 +180,9 @@ export interface GitWorkbench<A extends GitAuthentication = 'token'> {
   commitLinks: Handler<RepositoryInput<A> & {commit:string}, {remote_url:string;commit_url:string}>
 }
 export interface GitHandlers<A extends GitAuthentication = 'token'> extends Partial<GitWorkbench<A>> {
-  decodeHttp?(response: GitHttpResponse): GitHttpDecision
   identity: Handler<WithAuth<A, {token: string}>, Account>
   verify: Handler<WithAuth<A, {token: string; repository: string; continuation?:unknown}>, boolean | Access | {continuation:unknown}>
-  pollIntake: Handler<WithAuth<A, Window> & {tracked: string[]}, GitEvent[]>
+  pollIntake: Handler<WithAuth<A, Window> & {tracked: string[]}, GitEvent[] | {paused:true}>
   pollPull: Handler<WithAuth<A, Window> & {ref: Review; trackState: boolean; intakeSince?: string}, GitEvent[]>
   facts: Handler<WithAuth<A, {token: string; identity: Account; ref: Review}>, {url: string; state: 'open' | 'closed'; authorId: string; headRepository: string; branch: string}>
   prepareReply?: Handler<WithAuth<A, Reply>, 'sent' | 'gone' | {path: string; inline?: boolean}>

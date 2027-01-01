@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
 import { connect } from '../bridge.js';
 
-test('settings bridge binds once to its parent and correlates authentication and session calls', async () => {
+test('settings bridge binds once to its parent and correlates authentication and session calls', async t => {
   const parent = {};
   const events = new EventTarget();
-  const api = runInNewContext('(' + connect.toString() + ')()', { window: events, parent });
+  Object.assign(globalThis, { window: events, parent });
+  t.after(() => { delete globalThis.window; delete globalThis.parent; });
+  const api = connect();
   const {port1,port2} = new MessageChannel();
   const calls = [];
   const incoming = source => events.dispatchEvent(Object.assign(new Event('message'), {
-    source, data:'orbit.connect.v2', ports:[source === parent ? port1 : {postMessage:()=>assert.fail()}],
+    source, data:'orbit.connect.v3', ports:[source === parent ? port1 : {postMessage:()=>assert.fail()}],
   }));
   try {
     incoming({});
