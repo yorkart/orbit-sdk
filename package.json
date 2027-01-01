@@ -24,6 +24,7 @@
     "build.js",
     "index.d.ts",
     "bundle.js",
+    "contract.js",
     "registry.schema.json",
     "lifecycle.mjs",
     "lifecycle.d.mts",

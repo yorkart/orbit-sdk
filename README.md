@@ -111,3 +111,27 @@ See the GitHub and GitLab packages in orbit-plugins for full examples. Use a uni
 ## Messaging
 
 Notification handlers receive `{message, deliveryId, config, secret}`. Return true only on confirmed delivery. ui_NAME methods receive `{input, config}` without stored credentials. Settings call window.orbit.ready(), getContext(), getConfig(), setDirty(boolean), invoke(name, input), saveConfig(value, revision, secret) and close(). All calls return promises. Save returns `{id, revision}`. Omit the secret to preserve it. Store credentials in the secret field because the settings page can read value.
+
+## Host and plugin boundaries
+
+Use `validateRegistry`, `validateConnector` and `requiredHandlers` at the host boundary.
+These pure checks cover shape and operations. The host authenticates the publisher,
+checks archive integrity, authorizes business actions and controls process lifetime.
+
+The complete IM event, encoded as UTF-8 JSON, must fit `maxImEventBytes` (1 MiB).
+Await `this.emit` before acknowledging upstream. On rejection, leave delivery
+unacknowledged. Live messages retain their payload for every eligible consumer
+until that consumer commits, even when the plugin supports history.
+
+Throw `ImFailure` from `@yorkart/orbit-sdk/im-events` for public IM errors.
+Choose configuration, credentials, authorization, gone, invalid or api and
+supply a sanitized message, optional numeric code and explicit retryability.
+Do not include raw provider errors. Return only success values from handlers.
+A cancelled invocation must stop external activity and release resources before
+settling. The child sends a terminal `cancelled` frame after cleanup. The host
+waits for that frame or worker termination before replacing a listener.
+
+Use `this.root` as the private working directory. Regular files, hidden files
+and subdirectories survive verified configuration updates. Do not use links,
+sockets or device files in persistent storage. The host owns the separate
+delivery journal. Metadata and preview calls have no persistent directory.

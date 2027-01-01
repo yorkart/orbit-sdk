@@ -1,4 +1,4 @@
-import type { ImEvent, ImMessage } from './im-events.mjs'
+import type { ImEvent, ImMessage, ImFailureInfo } from './im-events.mjs'
 export type { ImEvent, ImMessage } from './im-events.mjs'
 export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members' | 'auth.connect' | 'session.refresh'
 export type Capability = ImCapability | 'git.listen' | 'git.reply' | 'git.read'
@@ -41,7 +41,7 @@ export interface GitOptions extends Omit<ConnectorOptions, 'capabilities'>, GitM
 export interface Connector extends Omit<ConnectorOptions, 'html' | 'size'> {
   api: 3
   type: 'connector'
-  frontend?: { html: string; size: string }
+  frontend?: { html: string; size: NonNullable<ConnectorOptions['size']> }
   git?: GitMetadata & { skill: string; noun: 'PR' | 'MR'; reviewPath: string; webOrigin?: string }
 }
 export declare function defineConnector(options: ConnectorOptions): Connector
@@ -52,14 +52,19 @@ export interface RegistryEntry extends Omit<Connector, 'handlers' | 'frontend' |
 }
 export interface RegistryOptions { name: string; version: string; baseUrl?: string }
 export interface Registry { schemaVersion: 3; name: string; version: string; plugins: RegistryEntry[] }
+export declare const archiveLimit: number
+export declare const reserved: ReadonlySet<string>
+export declare function validateConnector(value: unknown): asserts value is Connector
+export declare function validateRegistry(value: unknown): asserts value is Registry
+export declare function requiredHandlers(plugin: Pick<Connector, 'git' | 'capabilities'>): string[]
 export declare function filename(plugin: Pick<Connector, 'id' | 'version'>): string
 export declare function encodeBundle(plugin: Connector): Uint8Array
 export declare function decodeBundle(bytes: Uint8Array): Connector
 export declare function registry(bundles: Uint8Array[], options: RegistryOptions): Registry
 export type GitReport = {kind:'write'} | {kind:'checks'; value:'verified'|'unavailable'}
 export type EventFrame = {kind:'event'; value:ImEvent; receipt?:string} | {kind:'batch'; value:Publish; failed:boolean} | GitReport
-export interface FailureInfo {
-  kind: string; status?: number; forbidden?: boolean; gone?: boolean; permissions?: string; delay?: number
+export type FailureInfo = ImFailureInfo | {
+  kind: 'execution' | 'network' | 'http'; status?: number; forbidden?: boolean; gone?: boolean; permissions?: string; delay?: number
   probe?: string; invalid?: boolean; redirect?: boolean; timeout?: boolean; code?: string
 }
 export interface Runtime {
@@ -80,6 +85,7 @@ export type CommandFrame =
   | { id: number; method: 'invoke'; params: { name: string; input: unknown; probe?: boolean } }
 export type OutputFrame = { id: number } & (
   | { type: 'event'; sequence: number; value: EventFrame }
+  | { type: 'cancelled' }
   | { type: 'result'; result: unknown }
   | { type: 'error'; error: FailureInfo })
 /** Opaque IDs. A message, topic or attachment is only unique within its chat. */

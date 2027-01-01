@@ -99,3 +99,18 @@ test('authentication and sessions require all declared handlers', async () => {
   assert.throws(() => validateImProvider(caps, handlers), /refresh/);
   validateImProvider(caps, {...handlers, refresh(){}});
 });
+
+test('the host and publisher share manifest, registry and operation rules', async () => {
+  const { validateConnector, validateRegistry, requiredHandlers } = await import('../index.js');
+  const p = defineGitConnector({ ...options, replies:true, workbench:true, features:['preflight'] });
+  validateConnector(p);
+  for (const key of ['identity','verify','commitLinks','pullRequestDiff','reply','prepareReply'])
+    assert.ok(requiredHandlers(p).includes(key));
+  const data = registry([encodeBundle(p)],{name:'N',version:'1'});
+  validateRegistry(data);
+  for (const change of [{permissions:[]},{api:2},{id:'tasks'},{capabilities:['message.send','git.listen']}]) {
+    assert.throws(() => validateRegistry({...data,plugins:[{...data.plugins[0],...change}]}));
+    assert.throws(() => validateConnector({...p,...change}));
+  }
+  assert.throws(() => validateConnector({...p,git:{...p.git,unknown:true}}));
+});

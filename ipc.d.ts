@@ -8,3 +8,4 @@ export declare function dispatch(handlers: object, name: string, input: unknown,
   forward(frame: EventFrame): Promise<void>
   probe?: boolean
 }): Promise<unknown>
+export declare function failureInfo(error: unknown): import('./index.js').FailureInfo
