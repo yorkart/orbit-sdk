@@ -286,7 +286,27 @@ For Git identity supplied by the plugin, use `"authentication": "plugin"` inside
 unsent replies from a previous account revision, even after switching back. Tools using
 mutable global logins should bind the command to a stable account when possible.
 
-## Default Git connector
+## Package lifecycle
+
+Git and IM share one archive lifecycle. The host can start with an empty
+external catalog. Installing, replacing or removing a package changes the
+live catalog. No application restart or package-specific bootstrap is needed.
+An offline archive uses the same manifest and handler checks. A local import
+does not prove the identity of an official publisher.
+
+Use `installationContract(plugin, archiveSha256)` from
+`@yorkart/orbit-sdk/lifecycle` after checking the archive and manifest.
+Store this small record with the source URL, even after uninstall.
+Compare a proposed contract using `upgradeIssue(previous, next)`.
+A changed archive needs a higher version. Preserve existing capabilities,
+origins, Git review URLs, authentication, layout, artifact kind and features.
+Use a new ID for incompatible changes. Host checks for publisher ownership,
+resource approvals and connection permissions still apply.
+
+Stop old operations at publication. Retain per-connection data and per-consumer
+acknowledgements. Discard incompatible page continuations when a version changes.
+
+## Git connector
 
 The CLI calls `defineGitConnector` for a manifest like this one.
 
@@ -300,7 +320,7 @@ The CLI calls `defineGitConnector` for a manifest like this one.
 }
 ```
 
-Orbit handles the namespace token dialog, repository selection, matching, authorization, scheduling, cursors, deduplication and binding. Reviews use `/{repository}/{reviewPath}/{number}` on git.webOrigin or the API origin. Handlers read `this.platform.id` and `this.platform.webOrigin`. The defaults are PR, pull, nested repository paths and the artifact kind `<id>.review`. Use layout owner to require two path segments.
+Orbit handles the global connection dialog, repository selection, matching, authorization, scheduling, cursors, deduplication and binding. Reviews use `/{repository}/{reviewPath}/{number}` on git.webOrigin or the API origin. Handlers read `this.platform.id` and `this.platform.webOrigin`. The defaults are PR, pull, nested repository paths and the artifact kind `<id>.review`. Use layout owner to require two path segments.
 
 - Implement identity, verify, facts, pollIntake and pollPull. Return a stable account ID and login. Verify returns true or an access report for each repository.
 - Return an event array or stream batches with `await this.publish({publish: events, next: page})` and return any remaining events. Use stable native IDs and timestamps. Ignore the configured account. For pollPull, resume a partial follow with the supplied continuation.
