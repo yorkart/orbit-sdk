@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
+import { journal } from './storage.mjs';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { compile, errorInfo, run } from './engine.mjs';
 
 const limit = 8 * 1024 * 1024;
 const calls = new Map();
-let program, root;
+let program, root, credential, cache = new Map();
 async function send(frame) {
   const line = JSON.stringify(frame) + '\n';
   if (Buffer.byteLength(line) > limit || process.stdout.writableLength > 2 * limit) process.exit(70);
@@ -15,12 +17,23 @@ async function invoke(id, { name, input, policy }) {
   calls.set(id, controller);
   const { signal } = controller;
   let sequence = 0;
-  const emit = value => {
+  const forward = value => {
     signal.throwIfAborted();
     return send({ id, type: 'event', sequence: ++sequence, value });
   };
   try {
-    const result = await run(program, name, input, { policy, signal, emit, root });
+    // Each worker is bound to one connection and installation. Retired
+    // invocations keep their own map when the credential changes.
+    if (policy?.storage) {
+      const version = typeof input?.secret === 'string' ? createHash('sha256').update(input.secret).digest('hex') : undefined;
+      if (credential !== version) {
+        credential = version;
+        cache = new Map();
+      }
+    }
+    const emit = root && policy?.storage && policy.stream && policy.events && policy.socketDomains && name === 'listen'
+      ? journal(root, forward) : forward;
+    const result = await run(program, name, input, { policy, signal, emit, root, cache });
     if (!signal.aborted) await send({ id, type: 'result', result });
   } catch (error) {
     if (error?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') process.exit(70);

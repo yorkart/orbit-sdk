@@ -28,6 +28,6 @@ test('IM contracts preserve existing operations and never persist a tool recipe'
   const before = installationContract(im, '1'.repeat(64));
   assert.equal(before.resources, true);
   const after = installationContract({ ...im, version: '2.0.0' }, '2'.repeat(64));
-  assert.equal(upgradeIssue(before, { ...after, resources: false }), 'capabilities');
+  assert.equal(upgradeIssue(before, { ...after, resources: false }), undefined);
   assert.equal(upgradeIssue(before, { ...after, capabilities: ['message.listen'] }), 'capabilities');
 });

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createContext, Script } from 'node:vm';
 import { setTimeout as delay } from 'node:timers/promises';
+import { streamSocket } from './socket.mjs';
 import { localStorage } from './storage.mjs';
 import { command, CommandError, tool, watch } from './command.mjs';
 
@@ -26,11 +27,11 @@ const bootstrap = `
     if (names.some(key => /Generator/.test(Object.prototype.toString.call(api[key])))) throw Error();
     if (!name) return names;
     if (!names.includes(name)) throw Error();
-    for (const key of ['http','exec','publish','emit','tool','watch','delay','nonce','decodeFile']) {
+    for (const key of ['http','exec','publish','emit','socket','tool','watch','delay','nonce','decodeFile']) {
       if (Object.hasOwn(api, key)) throw Error();
       Object.defineProperty(api, key, { value: value => local(key,value) });
     }
-    Object.defineProperties(api, { storage:{value:area('data')}, secrets:{value:area('secrets')} });
+    Object.defineProperties(api, { cache:{value:area('cache')}, storage:{value:area('data')}, secrets:{value:area('secrets')} });
     return api[name](input);
   };
   function load() { return (
@@ -53,14 +54,17 @@ export class Failure extends Error {
 export function errorInfo(error) {
   return error instanceof Failure || error instanceof CommandError ? error.info : { kind: 'execution' };
 }
-async function json(response, maximum) {
+async function readBody(response, maximum) {
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body ?? []) {
     if ((size += chunk.length) > maximum) throw Error();
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return Buffer.concat(chunks);
+}
+async function json(response, maximum) {
+  return JSON.parse((await readBody(response, maximum)).toString('utf8'));
 }
 // Pure, bounded response classification runs in the plugin VM. Only safe
 // fields cross back. The runtime still owns the origin and write policy.
@@ -70,6 +74,7 @@ async function http(options, method, policy, { request = fetch, signal, emit }, 
   if (!policy.origin || typeof path !== 'string' || !path.startsWith('/') || path.length > 4096 ||
       !['POST','GET'].includes(verb) || (probe !== undefined && (typeof probe !== 'string' || !/^[a-zA-Z][a-zA-Z0-9 _-]{0,47}$/.test(probe))) ||
       (policy.git && verb === 'POST' && method !== 'reply')) throw new Failure({ kind: 'denied' });
+  if (mode === 'bytes' && (method !== 'attachment' || policy.git || verb !== 'GET')) throw new Failure({ kind: 'denied' });
   const origin = options.origin ?? policy.origin;
   if (origin !== policy.origin) {
     const extra = new URL(origin);
@@ -98,6 +103,8 @@ async function http(options, method, policy, { request = fetch, signal, emit }, 
     }) : {};
     if (policy.git && ['verified','unavailable'].includes(decision.checks))
       await emit({ kind: 'checks', value: decision.checks });
+    if (mode === 'json-status' && !policy.git)
+      return { status, data: response.ok ? await json(response, 4 * 1024 * 1024) : error };
     if (!response.ok) {
       if (decision.optional) return null;
       if (decision.missing) return { missing: true };
@@ -107,6 +114,10 @@ async function http(options, method, policy, { request = fetch, signal, emit }, 
       throw new Failure({ kind: 'http', probe, status, forbidden: status === 403 && !!decision.forbidden, gone: !!decision.gone,
         delay: Number.isFinite(millis) ? millis : undefined,
         permissions: typeof permissions === 'string' && /^[a-z_,;= -]{1,512}$/u.test(permissions) ? permissions : undefined });
+    }
+    if (mode === 'bytes') {
+      if (/application\/json/i.test(response.headers.get('content-type') ?? '')) throw Error();
+      return { bytes: (await readBody(response, 4 * 1024 * 1024)).toString('base64') };
     }
     const data = await json(response, 4 * 1024 * 1024);
     return Object.hasOwn(decision, 'next') ? { data, next: decision.next } : data;
@@ -133,7 +144,8 @@ export async function run(program, name, input, runtime) {
     if (typeof raw !== 'string' || Buffer.byteLength(raw) > limit) throw Error();
     return JSON.parse(raw);
   };
-  let failure, events, written = false;
+  const cache = runtime.cache ?? new Map();
+  let failure, events, socket, written = false;
   const workbench = policy?.git && ['listPullRequests','pullRequest','pullRequestDiff','repositoryInfo','commitLinks'].includes(name);
   let count = 0;
   const deadline = performance.now() + 25000;
@@ -152,6 +164,16 @@ export async function run(program, name, input, runtime) {
       if (written) throw new Failure({ kind: 'duplicate_write' });
       written = true;
     }
+    if (op === 'storage' && policy.storage && value.area === 'cache') {
+      const { key, operation, value: data } = value;
+      if (typeof key !== 'string' || key.length > 256) throw Error('Invalid cache key');
+      if (operation === 'get') return cache.get(key) ?? null;
+      if (operation === 'delete') return cache.delete(key);
+      if (operation !== 'set' || (!cache.has(key) && cache.size >= 32) ||
+          Buffer.byteLength(JSON.stringify(data)) > 32768) throw Error('Invalid cache operation');
+      cache.set(key, data);
+      return;
+    }
     if (op === 'storage' && policy.storage) return localStorage(root, value);
     if (op === 'http') return http(value, name, policy, runtime, info => {
       context.inbox = JSON.stringify(info);
@@ -163,6 +185,10 @@ export async function run(program, name, input, runtime) {
       const result = await command(policy.commands, value, signal);
       if (policy.git && name === 'reply') await emit({ kind: 'write' });
       return result;
+    }
+    if (op === 'socket' && policy.socketDomains && policy.stream && policy.events && name === 'listen') {
+      socket ??= streamSocket(policy.socketDomains, signal, runtime.connect);
+      return socket.request(value);
     }
     if (op === 'tool' && policy.tool) return (runtime.tool ?? tool)(policy.tool, value, signal);
     if (op === 'watch' && policy.tool && policy.stream) {
@@ -195,5 +221,5 @@ export async function run(program, name, input, runtime) {
     }
     if (failure) throw failure;
     return output.value ?? null;
-  } finally { await events?.return(); }
+  } finally { socket?.close(); await events?.return(); }
 }

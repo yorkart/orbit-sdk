@@ -25,8 +25,8 @@ export function upgradeIssue(previous, next) {
       a.issuePath !== b.issuePath || a.preserveCase !== b.preserveCase || a.tokenHeader !== b.tokenHeader ||
       a.layout !== b.layout || a.noun !== b.noun ||
       a.features.some(feature => !b.features.includes(feature)))) return 'git';
-  if (previous.capabilities.some(cap => !next.capabilities.includes(cap)) ||
-      previous.resources && !next.resources) return 'capabilities';
+  // Dropping privileged resources is allowed. The host binds any new grants to the new archive.
+  if (previous.capabilities.some(cap => !next.capabilities.includes(cap))) return 'capabilities';
   if (previous.archiveSha256 !== next.archiveSha256 &&
       next.version.localeCompare(previous.version, 'en', { numeric: true }) <= 0) return 'version';
 }

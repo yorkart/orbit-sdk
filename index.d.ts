@@ -80,8 +80,13 @@ export interface LocalStorage {
   list(): Promise<string[]>
 }
 export interface Runtime {
+  readonly cache: Pick<LocalStorage, 'get' | 'set' | 'delete'>
   readonly storage: LocalStorage
   readonly secrets: LocalStorage
+  socket(request: { action: 'open'; url: string } | { action: 'send'; bytes: string }): Promise<void>
+  socket(request: { action: 'read'; timeout: number }): Promise<string | null>
+  http(request: Request & { response: 'json-status' }): Promise<{ status: number; data: unknown }>
+  http(request: Request & { response: 'bytes' }): Promise<{ bytes: string }>
   http<T = unknown>(request: Request): Promise<T>
   exec<T = unknown>(request: ProcessRequest): Promise<T>
   tool(request: { args: string[]; input?: string; download?: boolean }): Promise<{ ok: boolean; output: string; diagnostic: string } | { ok: true; bytes: string }>
@@ -99,7 +104,7 @@ export type CommandFrame =
   | { id: -1; method: 'ping' } | { method: 'shutdown' }
   | { id: number; method: 'invoke'; params: { name: string; input: unknown; policy?: Record<string, unknown> } }
 export type OutputFrame = { id: number } & (
-  | { type: 'event'; sequence: number; value: {kind:'event'; value:ImEvent} | {kind:'batch'; value:Publish; failed:boolean} |
+  | { type: 'event'; sequence: number; value: {kind:'event'; value:ImEvent; receipt?:string} | {kind:'batch'; value:Publish; failed:boolean} |
       {kind:'write'} | {kind:'checks'; value:'verified'|'unavailable'} }
   | { type: 'result'; result: unknown }
   | { type: 'error'; error: {kind:string} })

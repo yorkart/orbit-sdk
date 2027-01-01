@@ -35,13 +35,14 @@ function validTool(spec) {
 
 export function validResources(value, origin) {
   if (value === undefined) return true;
-  if (!shape(value, ['tool', 'domains', 'headers']) || !Object.keys(value).length) return false;
+  if (!shape(value, ['tool', 'domains', 'headers', 'socketDomains']) || !Object.keys(value).length) return false;
   if (value.tool !== undefined && !validTool(value.tool)) return false;
-  if (value.domains === undefined && value.headers === undefined) return true;
   const host = URL.parse(origin)?.hostname;
-  return list(value.domains, d => d.length <= 253 && /^(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}$/.test(d) &&
-    (host === d || host?.endsWith('.' + d))) &&
-    list(value.headers, h => /^[a-z][a-z0-9-]{0,63}$/.test(h) && !unsafe.test(h));
+  const domains = values => list(values, d => d.length <= 253 && /^(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}$/.test(d) &&
+    (host === d || host?.endsWith('.' + d)));
+  if (value.socketDomains !== undefined && !domains(value.socketDomains)) return false;
+  if (value.domains === undefined && value.headers === undefined) return true;
+  return domains(value.domains) && list(value.headers, h => /^[a-z][a-z0-9-]{0,63}$/.test(h) && !unsafe.test(h));
 }
 
 async function download(request, url, signal) {

@@ -12,7 +12,7 @@ import { defineImConnector } from '../index.js';
 
 function runtime(t, root) {
   const runner = fileURLToPath(new URL('../runner.mjs', import.meta.url));
-  const child = spawn(process.execPath, ['--permission', ...['engine','storage','command'].map(file =>
+  const child = spawn(process.execPath, ['--permission', ...['engine','storage','command','socket'].map(file =>
     '--allow-fs-read=' + fileURLToPath(new URL('../' + file + '.mjs', import.meta.url))),
     ...(root ? ['--allow-fs-read=' + root, '--allow-fs-write=' + root] : []), runner], {
     stdio: ['pipe', 'pipe', 'ignore'], env: {},
@@ -117,4 +117,39 @@ test('interactive auth and session operations are available to installed IM plug
     w.call(4,'request',origin,{origin:'https://example.org',domains:['example.org']});
     assert.equal((await w.receive()).error.kind,'denied');
   }
+});
+
+test('connection caches are private to a worker, credential-bound and unavailable to UI operations', async t => {
+  const a = runtime(t), b = runtime(t);
+  const backend = '({async test({set}) { if (set) await this.cache.set("token",set); return this.cache.get("token"); }})';
+  for (const worker of [a,b]) await worker.load(backend);
+  const call = async (worker, secret, set, storage = true) => {
+    worker.call(1, 'test', { secret, set }, { storage });
+    return worker.receive();
+  };
+  assert.equal((await call(a,'one','value')).result, 'value');
+  assert.equal((await call(b,'one')).result, null);
+  assert.equal((await call(a,'one',undefined,false)).type, 'error');
+  assert.equal((await call(a,'one')).result, 'value');
+  assert.equal((await call(a,'two')).result, null);
+  assert.equal((await call(a,'one')).result, null);
+});
+
+test('a restarted listener replays a journaled message until the host admits it', async t => {
+  const { acknowledge } = await import('../storage.mjs');
+  const root = await mkdtemp(join(tmpdir(),'orbit-inbox-'));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  async function listen(write) {
+    const w = runtime(t, root);
+    await w.load('({async listen(write){await this.emit({type:"ready"});if(write)await this.emit({type:"message",message:{id:"one"}})}})');
+    w.call(1,'listen',write,{stream:true,events:true,storage:true,socketDomains:['example.org']});
+    assert.equal((await w.receive()).value.value.type,'ready');
+    return w.receive();
+  }
+  const first = await listen(true);
+  assert.equal(first.value.value.message.id,'one');
+  assert.deepEqual(await listen(false), first);
+  assert.throws(() => acknowledge(root, '../secrets/token'));
+  acknowledge(root, first.value.receipt);
+  assert.equal((await listen(false)).type,'result');
 });

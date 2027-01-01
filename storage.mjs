@@ -6,8 +6,13 @@ const valid = key => typeof key === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,11
 const limit = 1024 * 1024;
 // Synchronous bounded operations serialize mutations across calls in the same worker.
 // The host supplies an existing, private UUID directory. Never accept a path from a handler.
-export function localStorage(root, { area, operation, key, value, replacement }) {
-  if (!root || !['data', 'secrets'].includes(area) || (operation !== 'list' && !valid(key))) throw Error();
+export function localStorage(root, options) {
+  if (!['data', 'secrets'].includes(options.area)) throw Error();
+  return entry(root, options);
+}
+
+function entry(root, { area, operation, key, value, replacement }) {
+  if (!root || (operation !== 'list' && !valid(key))) throw Error();
   // The comparison and replacement run in one synchronous worker turn.
   if (operation === 'compareExchange') {
     const current = localStorage(root, { area, operation: 'get', key });
@@ -26,7 +31,7 @@ export function localStorage(root, { area, operation, key, value, replacement })
     if (Buffer.byteLength(data) > limit) throw Error();
     const temp = join(dir, '.' + randomUUID());
     try {
-      writeFileSync(temp, data, { flag: 'wx', mode: 0o600 });
+      writeFileSync(temp, data, { flag: area === 'inbox' ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_SYNC : 'wx', mode: 0o600 });
       renameSync(temp, file);
     } catch (error) {
       try { unlinkSync(temp); } catch { /* File was never created. */ }
@@ -47,4 +52,34 @@ export function localStorage(root, { area, operation, key, value, replacement })
     if (error.code === 'ENOENT') return operation === 'delete' ? false : null;
     throw error;
   }
+}
+
+// A provider can acknowledge delivery once a live event has been journaled.
+// Only the parent retires the record after admission to its per-scope queues.
+// The inbox is separate from both areas exposed to handler code.
+function inbox(root, operation, key, value) {
+  return entry(root, { area: 'inbox', operation, key, value });
+}
+export function acknowledge(root, key) {
+  if (typeof key !== 'string' || !/^[0-9]{13,16}-[0-9]{8}-[0-9a-f-]{36}$/.test(key)) throw Error('Invalid receipt');
+  inbox(root, 'delete', key);
+}
+export function journal(root, send) {
+  let counter = 0;
+  return async event => {
+    if (event.kind !== 'event') return send(event);
+    if (event.value?.type === 'ready') {
+      await send(event);
+      for (const receipt of inbox(root, 'list')) {
+        const value = inbox(root, 'get', receipt);
+        if (value) await send({ kind: 'event', receipt, value });
+      }
+      return;
+    }
+    if (event.value?.type !== 'message') return send(event);
+    if (inbox(root, 'list').length >= 128) throw Error('Listener backlog full');
+    const receipt = Date.now() + '-' + String(counter++ % 100000000).padStart(8, '0') + '-' + randomUUID();
+    inbox(root, 'set', receipt, event.value);
+    await send({ ...event, receipt });
+  };
 }

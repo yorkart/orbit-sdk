@@ -59,6 +59,27 @@ An index and its checksums are only as trustworthy as the publisher.
 
 Create a folder under plugins/ for each connector. Supply plugin.json with `"api": 2`, a unique lowercase id, name, three-part numeric version and one HTTPS origin. A Git connector adds a git object and SKILL.md. A messaging connector declares `message.send`, `message.listen` or both and supplies `"frontend": {"settings":"index.html","size":"medium"}`. The CLI injects a message bridge into the self-contained HTML page. See index.d.ts for the contracts.
 
+### Bundle third-party dependencies
+
+For a module-based backend, put `bundle.json` next to `plugin.json`. Export the
+handlers object as the default export of the entry module. For example:
+
+```json
+{
+  "entry": "backend.js",
+  "alias": { "ws": "socket.js" },
+  "inject": ["environment.js"]
+}
+```
+
+Install dependencies from a reviewed lockfile before running `orbit-plugin build`.
+The builder resolves static imports with esbuild, including local JavaScript
+aliases and injected shims, and emits a single expression in `backend.js`.
+Review the dependency licenses and distribute required notices. Native modules,
+unresolved imports and additional archive files are unsupported. The worker
+has no package loader, network globals or Node built-ins. Adapt SDK transports
+to the local APIs below. Keep the complete expanded archive within 2 MiB.
+
 ## Catalog display
 
 Declare display metadata in `plugin.json` or pass the same fields to the Git or IM constructor.
@@ -105,7 +126,7 @@ can replace it at any time. Every invocation has fresh JavaScript globals.
 The SDK performs HTTP requests and approved CLI operations in that child.
 A handler has no access to Node imports or the parent process. Use a relative
 path on the declared HTTPS origin. Redirects are disabled. Limits include
-32 operations per ordinary invocation, 512 during Git collection and 2 MiB per
+32 operations per ordinary invocation, 512 during Git collection and 4 MiB per
 HTTP response. Throw on incomplete data. Keep credentials out of results,
 error messages, events and checkpoints.
 
@@ -171,6 +192,19 @@ Private packages can still request the separate `process:exec` rules.
 
 * Declare `domains` and `headers` together for HTTPS subdomains of a declared
   parent of the origin and a restricted list of additional request headers.
+* For an official `message.listen` package, `socketDomains: ["example.org"]`
+  grants binary WSS to subdomains of that reviewed parent of the API origin.
+  It grants no additional HTTP origins. Only an active `listen` invocation
+  can call `this.socket`. Await `{action:"open", url}` once, then issue
+  `{action:"read", timeout}` (1–60000 ms, Base64 or null on timeout) and
+  `{action:"send", bytes}` (Base64). The worker rejects redirects, custom
+  headers, credentials in the authority and nonstandard ports. A frame is at
+  most 1 MiB. Overflow (128 frames or 4 MiB), cancellation or disconnection
+  ends the stream. Let Connector schedule retries after a failure.
+* IM requests can specify `response: "json-status"` for `{status,data}`,
+  including bounded error details. Sanitize them inside the plugin.
+  Only `attachment` may request `response: "bytes"` on a GET. It returns
+  `{bytes}` with up to 4 MiB of binary data encoded as Base64.
 * A `tool` pins its `binary` basename, numeric `version`, `env` and `targets`.
   Each Node platform-architecture key (for example `linux-x64`) supplies an
   HTTPS `url`, `format` (`tar.gz` or `zip`), archive `sha256` and
@@ -204,6 +238,11 @@ each namespace's delivery separately. Event writes do not receive business
 acknowledgements. Store protocol cursors separately from consumer progress.
 
 ### Connection storage
+
+Use `this.cache.get/set/delete` for ephemeral provider tokens. A connection
+worker keeps at most 32 entries (32 KiB each). Replacement of the worker or
+credential discards the cache. Apply the provider expiry and bypass cached
+tokens during identity checks. Never expose token values in a result.
 
 `this.storage` and `this.secrets` each implement `get`, `set`, `delete` and
 `list` for JSON values. A missing key returns `null`. Keys contain at most
@@ -239,10 +278,15 @@ network I/O or access a file. The runner accepts these stdin frames.
 Stdout frames carry the call ID. A `result` or sanitized `error` terminates
 the call. An `event` carries an increasing `sequence` starting at one and a
 `value`. Calls may interleave. See `CommandFrame` and `OutputFrame`.
-Frames are limited to 8 MiB. Awaiting `publish` or `emit` only drains the
-worker output. The server validates each event, waits for each consumer and
-advances successful subscriptions independently. A rejected batch cancels
-the call. Expect replay from the last durable cursor and deduplicate by ID.
+Frames are limited to 8 MiB. For WSS listeners with UUID storage the runner
+journals each normalized message in a private `inbox/` before `emit` returns.
+After `ready` the runner replays outstanding messages. The parent calls
+`acknowledge(root, receipt)` from `@yorkart/orbit-sdk/storage` after admission,
+using the host-selected generation and the receipt supplied by the runner.
+This operation requires no RPC back into the plugin. The inbox holds up to
+128 messages of 1 MiB each. A full inbox fails the stream before provider ACK.
+Provider ACK and admission are separate from business consumption. Validate
+each event, deduplicate by ID and advance each subscriber independently.
 
 Ordinary calls have deadlines. Streams use cancellation and heartbeat
 monitoring. A crash fails outstanding calls and the next authorized call can
@@ -323,7 +367,10 @@ Compare a proposed contract using `upgradeIssue(previous, next)`.
 A changed archive needs a higher version. Preserve existing capabilities,
 origins, Git review URLs, authentication, layout, artifact kind and features.
 Use a new ID for incompatible changes. Host checks for publisher ownership,
-resource approvals and connection permissions still apply.
+resource approvals and connection permissions still apply. A plugin may drop
+tool or network resources while preserving all business operations. Review
+each new archive's requested privileges independently and retire old tool
+files only after successful publication.
 
 Stop old operations at publication. Retain per-connection data and per-consumer
 acknowledgements. Discard incompatible page continuations when a version changes.

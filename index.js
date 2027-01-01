@@ -19,8 +19,9 @@ export function defineConnector({ api = 2, id, name, version, description, descr
     throw Error('Invalid capabilities');
   if (!git && !html) throw Error('Missing settings HTML');
   if (html && (!['small','medium','large','fullscreen'].includes(size) || html.length > 256 * 1024)) throw Error('Invalid settings HTML');
-  if (typeof handlers !== 'string' || !handlers.trim() || handlers.length > 128 * 1024) throw Error('Invalid backend');
-  if (!validResources(resources, origin) || resources && git) throw Error('Invalid connector resources');
+  if (typeof handlers !== 'string' || !handlers.trim() || handlers.length > 2 * 1024 * 1024) throw Error('Invalid backend');
+  if (!validResources(resources, origin) || resources && git ||
+      resources?.socketDomains && !capabilities?.includes('message.listen')) throw Error('Invalid connector resources');
   validateExecution(permissions, git?.authentication);
   const plugin = { api: 2, type: 'connector', id, name, version, ...displayMetadata({ description, descriptionI18n, icon }), origin, capabilities, handlers,
     ...(resources && { resources }), ...(permissions && { permissions }), ...(html ? { frontend: { html, size } } : {}), ...(git ? { git } : {}) };

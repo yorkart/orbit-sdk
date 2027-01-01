@@ -53,7 +53,8 @@ export function validateExecution(permissions, authentication) {
 export function encodeBundle({ handlers, frontend, git, ...metadata }) {
   if (metadata.api !== 2) throw Error('Plugin API v2 required');
   displayMetadata(metadata);
-  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git) throw Error('Invalid connector resources');
+  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git ||
+      metadata.resources?.socketDomains && !metadata.capabilities?.includes('message.listen')) throw Error('Invalid connector resources');
   validateExecution(metadata.permissions, git?.authentication);
   // Compile the expression for diagnostics without evaluating plugin code.
   new Script('(\n' + handlers + '\n)', { filename: 'backend.js' });
@@ -86,7 +87,8 @@ export function decodeBundle(bytes) {
   const { runtime, frontend, git, ...metadata } = JSON.parse(read('manifest.json'));
   if (runtime !== 'worker') throw Error('Unsupported plugin runtime');
   displayMetadata(metadata);
-  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git) throw Error('Invalid connector resources');
+  if (!validResources(metadata.resources, metadata.origin) || metadata.resources && git ||
+      metadata.resources?.socketDomains && !metadata.capabilities?.includes('message.listen')) throw Error('Invalid connector resources');
   validateExecution(metadata.permissions, git?.authentication);
   if (metadata.api !== 2 || metadata.type !== 'connector' || typeof metadata.id !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(metadata.id)
     || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(metadata.version) || 'handlers' in metadata

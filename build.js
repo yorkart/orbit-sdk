@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { defineImConnector, defineGitConnector, encodeBundle, filename, registry } from './index.js';
+import { compileBackend } from './compiler.mjs';
 import { connect } from './bridge.js';
 
 const string = { type: 'string' };
@@ -22,7 +23,7 @@ async function compile(directory) {
     'artifact', 'layout', 'issuePath', 'preserveCase', 'workbench', 'tokenHeader', 'features', 'authentication'].includes(k)))) throw Error('Invalid Git metadata');
   if (frontend && Object.keys(frontend).some(k => !['settings', 'size'].includes(k))) throw Error('Invalid frontend metadata');
   if (frontend && !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.html$/.test(frontend.settings)) throw Error('Invalid settings path');
-  const handlers = (await read('backend.js')).trim();
+  const handlers = await compileBackend(directory);
   const ui = frontend ? { size: frontend.size, html: '<script>window.orbit=(' + connect.toString() + ')()</script>' + await read(frontend.settings) } : {};
   const options = { ...manifest, ...ui, handlers };
   const plugin = git ? defineGitConnector({ ...options, ...git, skill: await read('SKILL.md') }) : defineImConnector(options);

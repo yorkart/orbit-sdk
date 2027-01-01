@@ -57,3 +57,13 @@ test('cache repair, bounded redirects, cancellation and upgrade rollback', async
   assert.deepEqual(await readFile(path), binary);
   assert.notEqual(await provisionTool(upgrade, root, request), path);
 });
+
+test('socket access is a separate reviewed resource for declared listeners', () => {
+  const resources = { socketDomains:['example.org'] };
+  assert.throws(() => defineImConnector({ ...manifest,resources }), /resources/);
+  const plugin = defineImConnector({ ...manifest, capabilities:['message.listen'],resources });
+  const bytes = encodeBundle(plugin);
+  assert.deepEqual(decodeBundle(bytes).resources,resources);
+  assert.equal(registry([bytes],{name:'Example',version:'2'}).plugins[0].resources,undefined);
+  assert.throws(() => encodeBundle({ ...plugin, capabilities:['message.send'] }), /resources/);
+});

@@ -42,3 +42,26 @@ test('build a single internal connector independently from the registry publishe
   writeFileSync(join(dir, 'backend.js'), '(({');
   assert.throws(() => cli('validate', '.'));
 });
+
+test('a bundled ESM backend uses locked dependencies in the worker without a Node loader', async t => {
+  const { compileBackend } = await import('../compiler.mjs');
+  const { compile, run } = await import('../engine.mjs');
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const directory = mkdtempSync(join(root, '.build-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const config = value => writeFileSync(join(directory, 'bundle.json'), JSON.stringify(value));
+  const source = value => writeFileSync(join(directory, 'entry.js'),value);
+  config({entry:'entry.js'});
+  source('import { strToU8 } from "fflate";export default {check(){return [strToU8("é").length, typeof process, typeof globalThis.require, typeof fetch]}}');
+  const handler = await compileBackend(directory);
+  assert.equal(await compileBackend(directory), handler);
+  assert.deepEqual(await run(compile(handler),'check',{},{}), [2,'undefined','undefined','undefined']);
+  for (const item of ['node:fs','child_process','node:net']) {
+    source('import {readFile} from "' + item + '";export default {readFile}');
+    await assert.rejects(compileBackend(directory));
+  }
+  for (const change of [{entry:'../build.js'},{external:['node:fs']},{alias:{net:'/tmp/foo.js'}}]) {
+    config({entry:'entry.js',...change});
+    await assert.rejects(compileBackend(directory));
+  }
+});

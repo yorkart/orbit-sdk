@@ -12,6 +12,7 @@ export interface ToolSpec {
 }
 export interface Resources {
   tool?: ToolSpec
+  socketDomains?: string[]
   domains?: string[]
   headers?: string[]
 }

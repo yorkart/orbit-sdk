@@ -15,6 +15,7 @@
     "./registry.schema.json": "./registry.schema.json",
     "./lifecycle": "./lifecycle.mjs",
     "./resources": "./resources.mjs",
+    "./storage": "./storage.mjs",
     "./runner": "./runner.mjs"
   },
   "files": [
@@ -22,6 +23,7 @@
     "bridge.js",
     "bridge.d.ts",
     "build.js",
+    "compiler.mjs",
     "index.d.ts",
     "bundle.js",
     "registry.schema.json",
@@ -31,7 +33,9 @@
     "resources.d.mts",
     "runner.mjs",
     "engine.mjs",
+    "socket.mjs",
     "storage.mjs",
+    "storage.d.mts",
     "command.mjs",
     "im.json"
   ],
@@ -39,6 +43,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "esbuild": "0.25.12",
     "fflate": "0.8.4"
   }
 }
