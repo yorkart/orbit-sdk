@@ -21,7 +21,7 @@
       "context"
     ],
     "message.attachment": [
-      "attachment"
+      "readAttachment"
     ],
     "chat.list": [
       "chats"

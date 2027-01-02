@@ -1,5 +1,5 @@
-import type { ImEvent, ImMessage, ImFailureInfo } from './im-events.mjs'
-export type { ImEvent, ImMessage } from './im-events.mjs'
+import type { ImEvent, ImMessage, ImAttachment, ImAttachmentRead, ImAttachmentChunk, ImFailureInfo } from './im-events.mjs'
+export type { ImEvent, ImMessage, ImAttachment, ImAttachmentRead, ImAttachmentChunk } from './im-events.mjs'
 export type ImCapability = 'message.send' | 'message.listen' | 'message.reply' | 'message.react' | 'message.history' | 'message.context' | 'message.attachment' | 'chat.list' | 'chat.members' | 'auth.connect' | 'session.refresh'
 export type Capability = ImCapability | 'git.listen' | 'git.reply' | 'git.read'
 export interface PluginIcon {
@@ -99,7 +99,7 @@ export type ImChoice = { id:string; name:string }
 export type ImPage<T> = { items:T[]; continuation?:unknown }
 export type ImReceipt = {status:'sent'; data?:{chat_id?:string; thread_id?:string; root_id?:string}} | {status:'gone'|'ignored'}
 export interface ImContextMessage {
-  id:string; chat_id:string; from:string; at:string; text:string; images?:string[]; bot?:boolean; deleted?:boolean
+  id:string; chat_id:string; from:string; at:string; text:string; attachments?:ImAttachment[]; bot?:boolean; deleted?:boolean
 }
 export type ImContext = {status:'ok'; messages:ImContextMessage[]; next?:string|null}
   | {status:'unavailable'; reason:string; code?:string}
@@ -122,7 +122,7 @@ export interface ImHandlers<Auth = { config: Record<string,unknown>; secret: str
   chats?: Handler<Auth & {continuation?:unknown}, ImPage<ImChoice>>
   members?: Handler<Auth & {chat:string; continuation?:unknown}, ImPage<ImChoice>>
   context?: Handler<Auth & {meta:Record<string,unknown>; at:string; part:string; cursor?:string; continuation?:unknown}, ImContext | {continuation:unknown}>
-  attachment?: Handler<Auth & {chat:string; messageId:string; key:string}, {bytes:string}>
+  readAttachment?: Handler<Auth & ImAttachmentRead, ImAttachmentChunk>
 }
 export declare const imHandlers: Readonly<Record<ImCapability, readonly string[]>>
 export declare function validImCapabilities(caps: unknown): caps is ImCapability[]
