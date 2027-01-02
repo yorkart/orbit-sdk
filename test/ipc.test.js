@@ -48,3 +48,32 @@ test('IPC preserves only the public IM diagnostic contract', async () => {
   assert.deepEqual(failureInfo(error),{kind:'im',category:'credentials',message:error.message,code:42,retryable:false});
   assert.deepEqual(failureInfo({info:{kind:'im', message:'private'}}),{kind:'execution'});
 });
+
+test('IM attachment references are typed, bounded, unique within their message and never contain data', async () => {
+  const { isImMessage, maxImAttachments } = await import('@yorkart/orbit-sdk/im-events');
+  const message = {id:'m',chat:'c',sender:'u',human:true,mentioned:true,direct:false,thread:'',parent:'',root:'',time:0,text:''};
+  const attachments = ['image','file','audio','video'].map(kind => ({ kind, id:kind, name:'附件', size:0 }));
+  assert.ok(isImMessage({ ...message, attachments }));
+  assert.ok(!isImMessage({ ...message, images:['old'] }));
+  for (const invalid of [{kind:'document'}, {size:-1}, {size:3.2}, {id:''}, {name:'a\nb'}, {url:'https://x'}, {mimeType:'a'}, {bytes:'YQ=='}])
+    assert.ok(!isImMessage({ ...message, attachments:[{...attachments[0],...invalid}] }));
+  assert.ok(!isImMessage({ ...message, attachments:[...attachments,attachments[0]] }));
+  assert.ok(!isImMessage({ ...message, attachments:Array.from({length:maxImAttachments+1}, (_,i)=>({id:String(i),kind:'file'})) }));
+});
+
+test('IM reads use fixed, exact byte ranges and reject the image-only handler', async () => {
+  const { validateImProvider } = await import('@yorkart/orbit-sdk');
+  const { isImAttachmentRead, isImAttachmentChunk, imAttachmentChunkBytes:n } = await import('@yorkart/orbit-sdk/im-events');
+  const handlers = { listen(){}, identity(){}, attachment(){} };
+  const caps = ['message.listen','message.attachment'];
+  assert.throws(() => validateImProvider(caps,handlers),/readAttachment/);
+  validateImProvider(caps,{...handlers,readAttachment(){}});
+  const input = {chat:'c', messageId:'m', attachment:{id:'x',kind:'audio'}, offset:n};
+  assert.ok(isImAttachmentRead(input));
+  assert.ok(!isImAttachmentRead({...input,offset:1}));
+  const end = {offset:n,total:n+1,bytes:'YQ=='};
+  assert.ok(isImAttachmentChunk(end,n));
+  assert.ok(isImAttachmentChunk({offset:0,total:0,bytes:''},0));
+  for (const patch of [{offset:0},{total:n},{total:n+2},{bytes:'YQ!?'},{bytes:'YQ'}])
+    assert.ok(!isImAttachmentChunk({...end,...patch},n));
+});

@@ -135,3 +135,20 @@ Use `this.root` as the private working directory. Regular files, hidden files
 and subdirectories survive verified configuration updates. Do not use links,
 sockets or device files in persistent storage. The host owns the separate
 delivery journal. Metadata and preview calls have no persistent directory.
+
+## IM message attachments
+
+SDK 4 keeps Plugin API v3 and replaces the IM attachment contract. Declare
+`message.attachment` and implement `readAttachment`. Emit ordered `attachments`
+on live events, history and context messages. Each entry has an opaque `id`
+unique within that message, a `kind` of `image`, `file`, `audio` or `video`, and
+optional `name`, `size` in bytes and `mimeType`. Use at most 256 entries. Keep
+bytes, credentials, paths and temporary download URLs out of message events.
+
+The caller supplies the original chat, messageId, attachment and a byte offset
+aligned to `imAttachmentChunkBytes` (4 MiB). Return `{offset,total,bytes}` with
+the total byte count and canonical base64 for exactly one block or the remaining
+bytes. An empty file returns offset and total zero with an empty string.
+The host can cancel or repeat any read. Reject unavailable ranges. The
+`@yorkart/orbit-sdk/im-events` predicates validate the model, requests and
+responses. Rebuild attachment providers before deploying this contract.
