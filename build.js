@@ -17,7 +17,7 @@ if (!['build', 'validate', 'registry'].includes(command) || extra.length) {
 async function compile(directory) {
   const read = file => readFile(join(directory, file), 'utf8');
   const { frontend, git, api, type = 'connector', ...manifest } = JSON.parse(await read('plugin.json'));
-  if (api !== 3 || type !== 'connector' || Object.keys(manifest).some(k => !['id', 'name', 'version', 'description', 'descriptionI18n', 'icon', 'origin', 'capabilities'].includes(k)))
+  if (api !== 3 || type !== 'connector' || Object.keys(manifest).some(k => !['id', 'name', 'nameI18n', 'version', 'description', 'descriptionI18n', 'icon', 'origin', 'capabilities'].includes(k)))
     throw Error('Unsupported plugin manifest in ' + directory);
   if (git && (manifest.capabilities || Object.keys(git).some(k => !['noun', 'reviewPath', 'webOrigin', 'replies',
     'artifact', 'layout', 'issuePath', 'preserveCase', 'workbench', 'features', 'authentication'].includes(k)))) throw Error('Invalid Git metadata');

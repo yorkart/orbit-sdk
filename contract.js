@@ -3,15 +3,18 @@ import contract from './im.json' with { type: 'json' };
 export const archiveLimit = 2 * 1024 * 1024;
 
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
-const descriptionText = value => typeof value === 'string' && value.trim() && [...value].length <= 512;
+const displayText = (value, limit) => typeof value === 'string' && value.trim() && [...value].length <= limit;
 
 // Icons are inert drawing instructions. A source never supplies markup or a URL.
-export function displayMetadata({ description, descriptionI18n, icon }) {
-  if (description !== undefined && !descriptionText(description)) throw Error('Invalid connector description');
-  if (descriptionI18n !== undefined && (!record(descriptionI18n) || !Object.keys(descriptionI18n).length
-    || Object.keys(descriptionI18n).length > 12 || Object.entries(descriptionI18n).some(([tag, value]) =>
-      !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/.test(tag) || !descriptionText(value))))
-    throw Error('Invalid localized description');
+export function displayMetadata({ nameI18n, description, descriptionI18n, icon }) {
+  if (description !== undefined && !displayText(description, 512)) throw Error('Invalid connector description');
+  for (const [label, entries, limit] of [['name', nameI18n, 80], ['description', descriptionI18n, 512]]) {
+    if (entries === undefined) continue;
+    if (!record(entries) || !Object.keys(entries).length || Object.keys(entries).length > 12
+      || Object.entries(entries).some(([tag, value]) => !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/.test(tag)
+        || !displayText(value, limit)))
+      throw Error('Invalid localized ' + label);
+  }
   if (icon !== undefined && (!record(icon) || Object.keys(icon).some(key => !['size', 'paths'].includes(key))
     || !Number.isInteger(icon.size) || icon.size < 1 || icon.size > 1024
     || !Array.isArray(icon.paths) || !icon.paths.length || icon.paths.length > 6
@@ -19,7 +22,7 @@ export function displayMetadata({ description, descriptionI18n, icon }) {
       || typeof path.fill !== 'string' || !/^(currentColor|#[0-9a-fA-F]{6})$/.test(path.fill)
       || typeof path.d !== 'string' || path.d.length > 2048 || !/^[Mm][0-9., +MmZzLlHhVvCcSsQqTtAa-]+$/.test(path.d))))
     throw Error('Invalid connector icon');
-  return { ...(description && { description }), ...(descriptionI18n && { descriptionI18n }), ...(icon && { icon }) };
+  return { ...(nameI18n && { nameI18n }), ...(description && { description }), ...(descriptionI18n && { descriptionI18n }), ...(icon && { icon }) };
 }
 
 export const reserved = new Set(['im', 'tasks', 'automation', 'orbit', 'repository', 'git', 'constructor',
@@ -37,7 +40,7 @@ function validateIdentity({ id, name, version, origin, capabilities }, git) {
     throw Error('Invalid capabilities');
 }
 
-export function defineConnector({ api = 3, id, name, version, description, descriptionI18n, icon, origin, capabilities, handlers, html, size = 'medium', git, ...unknown }) {
+export function defineConnector({ api = 3, id, name, version, nameI18n, description, descriptionI18n, icon, origin, capabilities, handlers, html, size = 'medium', git, ...unknown }) {
   if (Object.keys(unknown).length) throw Error('Unsupported manifest fields');
   if (api !== 3) throw Error('Plugin API v3 required');
   validateIdentity({ id, name, version, origin, capabilities }, !!git);
@@ -45,7 +48,7 @@ export function defineConnector({ api = 3, id, name, version, description, descr
   if (html && (!['small','medium','large','fullscreen'].includes(size) || html.length > 256 * 1024)) throw Error('Invalid settings HTML');
   if (typeof handlers !== 'string' || !handlers.trim() || handlers.length > 2 * 1024 * 1024) throw Error('Invalid backend');
   if (git?.authentication !== undefined && !['plugin','token'].includes(git.authentication)) throw Error('Invalid Git authentication');
-  const plugin = { api: 3, type: 'connector', id, name, version, ...displayMetadata({ description, descriptionI18n, icon }), origin, capabilities, handlers,
+  const plugin = { api: 3, type: 'connector', id, name, version, ...displayMetadata({ nameI18n, description, descriptionI18n, icon }), origin, capabilities, handlers,
     ...(html ? { frontend: { html, size } } : {}), ...(git ? { git } : {}) };
   return plugin;
 }
@@ -107,7 +110,7 @@ export function validateImProvider(capabilities, handlers) {
   }
 }
 
-const fields = ['api','type','id','name','version','origin','icon','description','descriptionI18n','capabilities'];
+const fields = ['api','type','id','name','nameI18n','version','origin','icon','description','descriptionI18n','capabilities'];
 const only = (value, keys) => !!value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).every(key => keys.includes(key));
 const text = (value, max) => typeof value === 'string' && !!value.length && value.length <= max;

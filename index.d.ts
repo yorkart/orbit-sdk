@@ -10,6 +10,7 @@ export interface ConnectorOptions {
   api?: 3
   id: string
   name: string
+  nameI18n?: Record<string, string>
   description?: string
   descriptionI18n?: Record<string, string>
   icon?: PluginIcon
