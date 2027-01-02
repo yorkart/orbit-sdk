@@ -11,8 +11,13 @@ projects, repositories and subscriptions.
 
 Use Node 24 or newer. Put api 3, id, name, version, origin, capabilities and
 frontend.settings in plugin.json for IM. For Git provide git metadata and
-SKILL.md. Optional description, descriptionI18n and icon fields follow
-registry.schema.json. Icons contain only paths and fills.
+SKILL.md. Optional nameI18n, description, descriptionI18n and icon fields
+follow registry.schema.json. Icons contain only paths and fills. Localized
+names use up to 12 language tags and 80 characters per name. For example,
+`"nameI18n": {"zh-CN": "示例"}` travels with both the package and registry.
+Use the locale, then its base language, then name. The stable plugin id
+identifies subscriptions regardless of language. Hosts discover subscribers
+through message.listen or git.listen. Sending alone does not imply listening.
 
 Bundle your own dependencies into one self-contained ESM backend.js with a
 default export containing handler functions. Use node: imports for builtins.
